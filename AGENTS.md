@@ -5,11 +5,13 @@ Gradle. One module, `app`, package `com.dweinz.afk`. It is an AFK roguelike set 
 a garden: weeds are cleared automatically and give gold, levels get harder, and
 running out of time ends the run. After each cleared level the player picks one
 of three free upgrades, or the first is picked after 10 s. Gold pays for Refresh,
-which deals the other three.
+which deals three others.
 
 - `app/src/main/kotlin/`: code. The theme is `AfkTheme` in `MainActivity.kt`.
   - `Game.kt`: the game rules and balance values. Plain Kotlin, no Android or
-    Compose; time advances only through `Game.step()`.
+    Compose; time advances only through `Game.step()`. Weapons deal separate hits
+    that can each be a crit. Every change to damage must keep weeds clearing from
+    the front, because the garden's layout relies on it.
   - `GameScreen.kt`: the game screen and `GameViewModel`, which holds the run.
   - `Garden.kt`: the drawn garden. `GardenState` and the layout functions are
     plain code derived from `Game`; the rest is Compose drawing and animation.

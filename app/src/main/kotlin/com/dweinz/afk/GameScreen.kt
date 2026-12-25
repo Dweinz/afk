@@ -45,8 +45,8 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
-class GameViewModel : ViewModel() {
-    var game by mutableStateOf(Game())
+class GameViewModel(game: Game = Game()) : ViewModel() {
+    var game by mutableStateOf(game)
         private set
 
     fun step() {
@@ -243,8 +243,12 @@ private val Upgrade.nameRes
     get() = when (this) {
         Upgrade.Hoe -> R.string.hoe_name
         Upgrade.WeedKiller -> R.string.weed_killer_name
+        Upgrade.Hose -> R.string.hose_name
+        Upgrade.Rake -> R.string.rake_name
         Upgrade.Plant -> R.string.plant_name
         Upgrade.Gloves -> R.string.gloves_name
+        Upgrade.Clover -> R.string.clover_name
+        Upgrade.Whetstone -> R.string.whetstone_name
         Upgrade.Stall -> R.string.stall_name
         Upgrade.Sundial -> R.string.sundial_name
     }
@@ -254,8 +258,12 @@ private val Upgrade.statRes
     get() = when (this) {
         Upgrade.Hoe -> R.string.hoe_stat
         Upgrade.WeedKiller -> R.string.weed_killer_stat
+        Upgrade.Hose -> R.string.hose_stat
+        Upgrade.Rake -> R.string.rake_stat
         Upgrade.Plant -> R.string.plant_stat
         Upgrade.Gloves -> R.string.gloves_stat
+        Upgrade.Clover -> R.string.clover_stat
+        Upgrade.Whetstone -> R.string.whetstone_stat
         Upgrade.Stall -> R.string.stall_stat
         Upgrade.Sundial -> R.string.sundial_stat
     }
@@ -263,8 +271,9 @@ private val Upgrade.statRes
 @get:StringRes
 private val Upgrade.unitRes
     get() = when (this) {
-        Upgrade.Hoe, Upgrade.WeedKiller, Upgrade.Plant -> R.string.per_second
-        Upgrade.Gloves, Upgrade.Stall -> R.string.percent
+        Upgrade.Hoe, Upgrade.WeedKiller, Upgrade.Hose, Upgrade.Plant -> R.string.per_second
+        Upgrade.Rake -> R.string.per_sweep
+        Upgrade.Gloves, Upgrade.Clover, Upgrade.Whetstone, Upgrade.Stall -> R.string.percent
         Upgrade.Sundial -> R.string.seconds
     }
 
@@ -273,8 +282,12 @@ private val Upgrade.iconRes
     get() = when (this) {
         Upgrade.Hoe -> R.drawable.ic_upgrade_hoe
         Upgrade.WeedKiller -> R.drawable.ic_upgrade_weed_killer
+        Upgrade.Hose -> R.drawable.ic_upgrade_hose
+        Upgrade.Rake -> R.drawable.ic_upgrade_rake
         Upgrade.Plant -> R.drawable.ic_upgrade_plant
         Upgrade.Gloves -> R.drawable.ic_upgrade_gloves
+        Upgrade.Clover -> R.drawable.ic_upgrade_clover
+        Upgrade.Whetstone -> R.drawable.ic_upgrade_whetstone
         Upgrade.Stall -> R.drawable.ic_upgrade_stall
         Upgrade.Sundial -> R.drawable.ic_upgrade_sundial
     }

@@ -8,6 +8,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Every crit roll gives [roll]; other random choices are left alone. */
+private class FixedRoll(private val roll: Double) : Random() {
+    override fun nextBits(bitCount: Int) = Default.nextBits(bitCount)
+    override fun nextDouble() = roll
+}
+
+internal val NoCrits: Random = FixedRoll(0.999)
+internal val AllCrits: Random = FixedRoll(0.0)
+
 class GameTest {
     private fun Game.steps(random: Random = Random) = generateSequence(this) { it.step(random) }.take(100_000)
 
@@ -24,35 +33,36 @@ class GameTest {
         val game = Game()
         assertEquals(1, game.level)
         assertEquals(0.0, game.gold, 0.0)
-        assertEquals(listOf(1, 0, 0, 0, 0, 0), Upgrade.entries.map { game.upgradeLevel(it) })
+        assertEquals(listOf(1) + List(9) { 0 }, Upgrade.entries.map { game.upgradeLevel(it) })
         assertEquals(List(5) { 10.0 }, game.weeds)
         assertEquals(30 * STEPS_PER_SECOND, game.stepsLeft)
         assertNull(game.offer)
 
-        val stepped = game.step()
-        assertEquals(9.7, stepped.weeds.first(), 1e-9)
-        assertEquals(List(4) { 10.0 }, stepped.weeds.drop(1))
+        val steps = game.steps(NoCrits).take(6).toList()
+        steps.dropLast(1).forEach { assertEquals(game.weeds, it.weeds) }
+        assertEquals(listOf(8.5, 10.0, 10.0, 10.0, 10.0), steps.last().weeds)
     }
 
     @Test
     fun steppingClearsAWeedForGold() {
-        val game = Game().stepUntil { it.weeds.size < 5 }
+        val game = Game().steps(NoCrits).first { it.weeds.size < 5 }
         assertEquals(4, game.weeds.size)
         assertEquals(2.0, game.gold, 0.0)
-        // 10 health at 0.3 per step, and the excess does not carry over.
-        assertEquals(300 - 34, game.stepsLeft)
+        // Seven hits of 1.5 on 10 health, and the excess does not carry over.
+        assertEquals(300 - 35, game.stepsLeft)
         assertEquals(10.0, game.weeds.first(), 0.0)
     }
 
     @Test
     fun unattendedRunReachesLevel2AndEventuallyEnds() {
         repeat(50) { seed ->
-            val run = Game().steps(Random(seed)).takeWhile { !it.isOver }.toList()
+            val run = Game().steps(Random(seed)).zipWithNext()
+                .takeWhile { (before, _) -> !before.isOver }.map { (_, after) -> after }.toList()
             val level2 = run.first { it.level == 2 }
             assertEquals(6, level2.weeds.size)
             assertEquals(10.0, level2.gold, 0.0)
 
-            val over = run.last().step()
+            val over = run.last()
             assertTrue(over.isOver)
             assertTrue(over.level > 2)
             assertTrue(over.weeds.isNotEmpty())
@@ -73,7 +83,7 @@ class GameTest {
     @Test
     fun clearingTheLastWeedStartsAnOffer() {
         val seen = mutableSetOf<Upgrade>()
-        listOf(1, 100).forEach { stepsLeft ->
+        listOf(1, 101).forEach { stepsLeft ->
             repeat(50) { seed ->
                 val before = Game(weeds = listOf(0.1), stepsLeft = stepsLeft)
                 val game = before.step(Random(seed))
@@ -116,7 +126,7 @@ class GameTest {
     }
 
     @Test
-    fun refreshDealsTheOtherCardsForARisingPrice() {
+    fun refreshDealsOtherCardsForARisingPrice() {
         var game = offering(Upgrade.Plant, Upgrade.Hoe, Upgrade.Sundial).step()
         listOf(10.0, 15.0, 22.0, 33.0).forEach { price ->
             assertEquals(price, game.refreshPrice, 0.0)
@@ -124,13 +134,13 @@ class GameTest {
             game = game.refresh()
             assertEquals(before.gold - price, game.gold, 0.0)
             assertEquals(3, game.offer!!.cards.size)
-            assertEquals(Upgrade.entries.toSet() - before.offer!!.cards.toSet(), game.offer!!.cards.toSet())
+            assertEquals(6, (before.offer!!.cards + game.offer!!.cards).toSet().size)
             assertEquals(10 * STEPS_PER_SECOND, game.offer!!.stepsLeft)
             assertEquals(before.upgrades, game.upgrades)
             // The next use is in another offer.
             game = game.pick(game.offer!!.cards.first())
             assertEquals(game, game.refresh())
-            game = game.copy(weeds = listOf(0.1), gold = 100.0).step().step()
+            game = game.copy(weeds = listOf(0.1), gold = 100.0).stepUntil { it.offer != null }.step()
         }
 
         val poor = someOffer.copy(gold = 9.99)
@@ -138,32 +148,160 @@ class GameTest {
         assertEquals(poor, poor.refresh())
     }
 
-    @Test
-    fun eachUpgradeHasItsEffect() {
-        fun assertDamage(first: Double, others: Double, game: Game) {
-            val damage = game.weeds.zip(game.step().weeds) { before, after -> (before - after) * STEPS_PER_SECOND }
-            assertEquals(5, damage.size)
-            assertEquals(first, damage.first(), 1e-9)
-            damage.drop(1).forEach { assertEquals(others, it, 1e-9) }
-        }
-        val new = Game()
-        assertDamage(5.0, 0.0, new.raised(Upgrade.Hoe))
-        assertDamage(3.5, 0.5, new.raised(Upgrade.WeedKiller))
-        assertDamage(3.6, 0.0, new.raised(Upgrade.Gloves))
-        assertDamage(4.2, 0.6, new.raised(Upgrade.Gloves).raised(Upgrade.WeedKiller))
+    /** Health taken from each weed by [steps] steps, on weeds too tough to be cleared. */
+    private fun damage(upgrades: Map<Upgrade, Int>, steps: Int, random: Random = NoCrits): List<Double> {
+        val start = Game(upgrades = upgrades, weeds = List(5) { 1000.0 })
+        return start.weeds.zip(start.steps(random).elementAt(steps).weeds) { before, after -> before - after }
+    }
 
+    private fun assertDamage(expected: List<Double>, actual: List<Double>) {
+        assertEquals(expected.size, actual.size)
+        expected.zip(actual) { a, b -> assertEquals("$expected $actual", a, b, 1e-9) }
+    }
+
+    @Test
+    fun eachWeaponHasItsRhythmAndTargets() {
+        mapOf(
+            Upgrade.Hoe to listOf(12.0, 0.0, 0.0, 0.0, 0.0),
+            Upgrade.WeedKiller to List(5) { 2.0 },
+            Upgrade.Hose to listOf(3.2, 3.2, 3.2, 0.0, 0.0),
+            Upgrade.Rake to List(5) { 2.5 },
+        ).forEach { (weapon, expected) ->
+            assertDamage(expected, damage(mapOf(weapon to 1), 40))
+            assertDamage(expected.map { it * 1.2 }, damage(mapOf(weapon to 1, Upgrade.Gloves to 1), 40))
+        }
+        val firstHit = mapOf(Upgrade.Hoe to 5, Upgrade.WeedKiller to 5, Upgrade.Hose to 2, Upgrade.Rake to 40)
+        firstHit.forEach { (weapon, step) ->
+            assertDamage(List(5) { 0.0 }, damage(mapOf(weapon to 1), step - 1))
+            assertTrue(damage(mapOf(weapon to 1), step).first() > 0)
+        }
+    }
+
+    @Test
+    fun theRhythmRestartsEachLevel() {
+        val cleared = Game(weeds = listOf(0.1), stepsLeft = 296).step(NoCrits)
+        val offer = cleared.offer!!
+        val level2 = cleared.copy(offer = offer.copy(cards = listOf(Upgrade.Plant))).pick(Upgrade.Plant)
+        assertEquals(level2.weeds, level2.steps(NoCrits).elementAt(4).weeds)
+        assertEquals(11.5, level2.steps(NoCrits).elementAt(5).weeds.first(), 1e-9)
+    }
+
+    @Test
+    fun critsMultiplyTheDamage() {
+        val hoe = mapOf(Upgrade.Hoe to 1)
+        assertDamage(listOf(3.0, 0.0, 0.0, 0.0, 0.0), damage(hoe, 5, AllCrits))
+        assertDamage(listOf(3.75, 0.0, 0.0, 0.0, 0.0), damage(hoe + (Upgrade.Whetstone to 1), 5, AllCrits))
+        assertDamage(List(5) { 5.0 }, damage(mapOf(Upgrade.Rake to 1), 40, AllCrits))
+        assertDamage(List(5) { 6.25 }, damage(mapOf(Upgrade.Rake to 1, Upgrade.Whetstone to 1), 40, AllCrits))
+    }
+
+    @Test
+    fun critChance() {
+        fun critShare(clover: Int): Double {
+            val random = Random(1)
+            val start = Game(
+                upgrades = mapOf(Upgrade.Hoe to 1, Upgrade.Clover to clover),
+                weeds = List(5) { 1e9 },
+                stepsLeft = 300,
+            )
+            // 60 hits a run
+            val hits = (1..200).flatMap { start.steps(random).take(301).flatMap { it.hits } }
+            assertTrue(hits.size >= 10_000)
+            return hits.count { it.isCrit }.toDouble() / hits.size
+        }
+        assertEquals(0.1, critShare(0), 0.01)
+        assertEquals(1.0, critShare(9), 0.0)
+        assertEquals(1.0, critShare(20), 0.0)
+        assertEquals(100.0, Game(upgrades = mapOf(Upgrade.Clover to 20)).stat(Upgrade.Clover), 0.0)
+    }
+
+    @Test
+    fun weedsAreClearedFromTheFront() {
+        val upgrades = Upgrade.entries.associateWith { 2 }
+        repeat(200) { seed ->
+            val level = Game(level = 1 + seed % 12, upgrades = upgrades)
+            level.steps(Random(seed)).takeWhile { it.offer == null && !it.isOver }.zipWithNext { before, after ->
+                val expected = before.weeds.mapIndexed { i, health ->
+                    health - after.hits.filter { before.firstWeed + i in it.weeds }.sumOf { hit ->
+                        val perHit = when (hit.weapon) {
+                            Upgrade.Rake -> 1.0
+                            Upgrade.Hose -> 0.2
+                            else -> 0.5
+                        }
+                        before.stat(hit.weapon) * perHit * if (hit.isCrit) before.stat(Upgrade.Whetstone) / 100 else 1.0
+                    }
+                }
+                assertTrue(expected.dropLast(after.weeds.size).all { it <= 1e-9 })
+                assertDamage(expected.takeLast(after.weeds.size), after.weeds)
+            }
+        }
+    }
+
+    @Test
+    fun hitsAreExposed() {
+        val all = Game(upgrades = Upgrade.entries.associateWith { 1 }, weeds = List(5) { 1000.0 })
+        val steps = all.steps(AllCrits).take(41).toList()
+        assertEquals(emptyList<Hit>(), steps[0].hits)
+        assertEquals(emptyList<Hit>(), steps[1].hits)
+        assertEquals(listOf(Hit(Upgrade.Hose, true, 0..2)), steps[2].hits)
+        assertEquals(listOf(Hit(Upgrade.Hoe, true, 0..0), Hit(Upgrade.WeedKiller, true, 0..4)), steps[5].hits)
+        assertEquals(
+            listOf(
+                Hit(Upgrade.Hoe, true, 0..0),
+                Hit(Upgrade.WeedKiller, true, 0..4),
+                Hit(Upgrade.Hose, true, 0..2),
+                Hit(Upgrade.Rake, true, 0..4),
+            ),
+            steps[40].hits,
+        )
+        assertTrue(all.steps(NoCrits).take(41).none { game -> game.hits.any { it.isCrit } })
+        // Two weeds left, in the level's last two places.
+        val two = all.copy(weeds = listOf(1000.0, 1000.0)).steps(NoCrits).elementAt(2)
+        assertEquals(listOf(Hit(Upgrade.Hose, false, 3..4)), two.hits)
+
+        val cleared = Game(weeds = listOf(0.1)).stepUntil { it.offer != null }
+        assertEquals(emptyList<Hit>(), cleared.hits)
+        assertEquals(emptyList<Hit>(), cleared.step().hits)
+        assertEquals(emptyList<Hit>(), cleared.pick(cleared.offer!!.cards.first()).hits)
+    }
+
+    @Test
+    fun passivesHaveTheirEffect() {
+        val new = Game()
         assertEquals(0.05, new.raised(Upgrade.Plant).step().gold, 1e-9)
         assertEquals(0.05, new.raised(Upgrade.Plant).raised(Upgrade.Stall).step().gold, 1e-9)
         val almostCleared = new.copy(weeds = listOf(0.1, 10.0))
-        assertEquals(2.0, almostCleared.step().gold, 1e-9)
-        assertEquals(2.4, almostCleared.raised(Upgrade.Stall).step().gold, 1e-9)
+        assertEquals(2.0, almostCleared.steps().elementAt(5).gold, 1e-9)
+        assertEquals(2.4, almostCleared.raised(Upgrade.Stall).steps().elementAt(5).gold, 1e-9)
 
         assertEquals(400, Game(upgrades = mapOf(Upgrade.Sundial to 2)).stepsLeft)
     }
 
     @Test
+    fun offersOnlyHoldCardsThatChangeSomething() {
+        repeat(200) { seed ->
+            val random = Random(seed)
+            listOf(8, 9).forEach { clover ->
+                val start = Game(upgrades = mapOf(Upgrade.Hoe to 1, Upgrade.Clover to clover), weeds = listOf(0.1), gold = 1000.0)
+                var game = start.steps(random).first { it.offer != null }
+                val seen = game.offer!!.cards.toMutableSet()
+                repeat(5) {
+                    val showing = game.offer!!.cards
+                    game = game.refresh(random)
+                    val cards = game.offer!!.cards
+                    assertEquals(3, cards.size)
+                    assertEquals(3, cards.toSet().size)
+                    assertEquals(emptySet<Upgrade>(), cards.toSet() intersect showing.toSet())
+                    seen += cards
+                }
+                if (clover == 9) assertFalse(Upgrade.Clover in seen)
+            }
+        }
+    }
+
+    @Test
     fun statsOfNewRun() {
-        assertEquals(listOf(3.0, 0.0, 0.0, 0.0, 0.0, 30.0), Upgrade.entries.map { Game().stat(it) })
+        assertEquals(listOf(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 200.0, 0.0, 30.0), Upgrade.entries.map { Game().stat(it) })
     }
 
     @Test
