@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateListOf
@@ -22,9 +23,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -142,6 +144,7 @@ fun Garden(game: Game) {
     val sway = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing)))
     val swing = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(800, easing = LinearEasing)))
 
+    val shape = MaterialTheme.shapes.medium // The same as the shop's cards
     Canvas(
         Modifier
             .fillMaxWidth()
@@ -151,7 +154,8 @@ fun Garden(game: Game) {
         val width = size.width / density
         fun swayAngle(slot: Int) = 4 * sin(2 * PI.toFloat() * sway.value + slot)
 
-        clipRect {
+        // Modifier.clip would add the shape to the semantics.
+        clipPath(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@Canvas)) }) {
             // Everything below is drawn in dp.
             scale(density, Offset.Zero) {
                 drawScenery(width)
