@@ -30,6 +30,7 @@ data class Game(
 ) {
     val isOver get() = stepsLeft == 0
     val maxWeedHealth get() = weedHealth(level)
+    val startingWeeds get() = weedCount(level)
 
     fun upgradeLevel(upgrade: Upgrade) = upgrades[upgrade] ?: 0
 

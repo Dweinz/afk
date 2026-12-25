@@ -9,6 +9,10 @@ levels get harder, and running out of time ends the run.
   - `Game.kt`: the game rules and balance values. Plain Kotlin, no Android or
     Compose; time advances only through `Game.step()`.
   - `GameScreen.kt`: the game screen and `GameViewModel`, which holds the run.
+  - `Garden.kt`: the drawn garden. `GardenState` and the layout functions are
+    plain code derived from `Game`; the rest is Compose drawing and animation.
+- `app/src/main/res/mipmap-anydpi/ic_launcher.xml`: the launcher icon. Its
+  layers are the vectors `app/src/main/res/drawable/ic_launcher_*.xml`.
 - `app/src/main/res/values/strings.xml`: all user-visible text.
 - `app/src/test/kotlin/`: tests. Compose UI tests run on the JVM through
   Robolectric; copy the setup in `MainActivityTest.kt`.
@@ -27,6 +31,10 @@ levels get harder, and running out of time ends the run.
 `bash factory/checks.sh` runs lint, unit tests and a debug build:
 `lintDebug testDebugUnitTest assembleDebug`. It needs no device or emulator, so
 test UI behaviour in local (JVM) tests under `src/test`.
+
+To see the garden and icon without a device, run
+`./gradlew testDebugUnitTest --rerun`. `GardenPicturesTest.kt` writes PNGs to
+`app/build/garden-images/` for you to open; they are not compared or committed.
 
 If Gradle run directly says "Unable to establish loopback connection", set
 `JAVA_TOOL_OPTIONS` the way `factory/checks.sh` does.
