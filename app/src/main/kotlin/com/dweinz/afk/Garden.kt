@@ -44,8 +44,8 @@ data class GardenState(
     val startingWeeds: Int,
     /** Slot of each remaining weed; the first is the one being attacked. */
     val weeds: List<Int>,
-    /** Health of the current weed, 0..1. */
-    val health: Float,
+    /** Health of each remaining weed, 0..1. */
+    val health: List<Float>,
     /** 0 is no plant, 3 is fully grown. */
     val plantStage: Int,
     val hasWeedKiller: Boolean,
@@ -55,7 +55,7 @@ fun gardenState(game: Game) = GardenState(
     startingWeeds = game.startingWeeds,
     // Weeds are always cleared from the front, so the last one keeps the last slot.
     weeds = game.weeds.indices.map { game.startingWeeds - game.weeds.size + it },
-    health = (game.weeds.first() / game.maxWeedHealth).toFloat().coerceIn(0f, 1f),
+    health = game.weeds.map { (it / game.maxWeedHealth).toFloat().coerceIn(0f, 1f) },
     plantStage = game.upgradeLevel(Upgrade.Plant).coerceAtMost(3),
     hasWeedKiller = game.upgradeLevel(Upgrade.Treatment) > 0,
 )
@@ -97,9 +97,17 @@ fun weedBounds(slot: Int, startingWeeds: Int, gardenWidth: Float): Rect {
     return Rect(center, min(cellSize(rows), MAX_WEED_SIZE) / 2)
 }
 
+/** The current weed's health bar, above it. */
 fun healthBarBounds(weed: Rect, gardenWidth: Float): Rect {
     val left = (weed.center.x - 20).coerceIn(2f, gardenWidth - 42)
     return Rect(Offset(left, weed.top - 10), Size(40f, 8f))
+}
+
+/** A waiting weed's smaller health bar, at its foot so that it never covers another weed. */
+fun waitingHealthBarBounds(weed: Rect): Rect {
+    val margin = weed.width * 0.1f
+    val height = (weed.height * 0.12f).coerceIn(3f, 5f)
+    return Rect(weed.left + margin, weed.bottom - height, weed.right - margin, weed.bottom)
 }
 
 /** Everything the hoe touches during its swing. */
@@ -173,8 +181,12 @@ fun Garden(game: Game) {
                         drawWeed(weedBounds(it, exit.startingWeeds, width), swayAngle(it), left)
                     }
                 }
+                // Only the weed killer damages waiting weeds.
+                state.weeds.zip(state.health).drop(1).filter { (_, health) -> health < 1 }.forEach { (slot, health) ->
+                    drawHealthBar(waitingHealthBarBounds(weedBounds(slot, state.startingWeeds, width)), health)
+                }
                 drawHoe(hoeBounds(current), swing.value)
-                drawHealthBar(healthBarBounds(current, width), state.health)
+                drawHealthBar(healthBarBounds(current, width), state.health.first())
             }
         }
     }
@@ -256,8 +268,8 @@ private fun DrawScope.drawSpotlight(weed: Rect) {
 }
 
 private fun DrawScope.drawHealthBar(bounds: Rect, health: Float) {
-    drawRoundRect(Outline, bounds.topLeft, bounds.size, CornerRadius(2.5f))
-    val inside = bounds.deflate(1.5f)
+    drawRoundRect(Outline, bounds.topLeft, bounds.size, CornerRadius(bounds.height * 0.3f))
+    val inside = bounds.deflate(bounds.height * 0.2f)
     drawRect(Color.White, inside.topLeft, inside.size)
     drawRect(Health, inside.topLeft, Size(inside.width * health, inside.height))
 }

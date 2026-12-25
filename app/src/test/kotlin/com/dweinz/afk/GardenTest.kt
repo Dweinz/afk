@@ -46,6 +46,9 @@ class GardenTest {
                 assertInside(hoeBounds(weed), width)
                 assertTrue(weed.width >= 12)
                 assertTrue(bar.top >= DECOR_BASE)
+                // A waiting weed's bar stays within the weed, and so clear of the others.
+                val waitingBar = waitingHealthBarBounds(weed)
+                assertEquals(waitingBar, waitingBar.intersect(weed))
                 // The bar covers neither the current weed nor the ones after it.
                 weeds.drop(slot).forEach { assertFalse(bar.overlaps(it)) }
                 weeds.drop(slot + 1).forEach { assertFalse(weed.deflate(0.01f).overlaps(it)) }
@@ -56,12 +59,24 @@ class GardenTest {
 
     @Test
     fun healthFraction() {
-        fun health(first: Double) = gardenState(Game(weeds = listOf(first, 10.0))).health
+        fun health(first: Double) = gardenState(Game(weeds = listOf(first, 10.0))).health.first()
         assertEquals(1f, health(10.0), 0f)
         assertEquals(0.5f, health(5.0), 0f)
         assertEquals(1f, health(11.0), 0f)
         assertEquals(0f, health(-1.0), 0f)
-        assertEquals(1f, gardenState(Game(level = 30)).health, 0f)
+        assertEquals(List(34) { 1f }, gardenState(Game(level = 30)).health)
+    }
+
+    @Test
+    fun weedKillerDamageShowsOnWaitingWeeds() {
+        fun waitingAfterASecond(upgrades: Map<Upgrade, Int>) =
+            gardenState((1..STEPS_PER_SECOND).fold(Game(upgrades = upgrades)) { game, _ -> game.step() }).health.drop(1)
+
+        assertEquals(List(4) { 1f }, waitingAfterASecond(emptyMap()))
+        // 0.5 of 10 health, as the shop says.
+        val waiting = waitingAfterASecond(mapOf(Upgrade.Treatment to 1))
+        assertEquals(4, waiting.size)
+        waiting.forEach { assertEquals(0.95f, it, 1e-6f) }
     }
 
     @Test

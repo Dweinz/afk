@@ -12,7 +12,7 @@
     <string name="tool_name">Better tool</string>
     <string name="tool_effect">More damage to the current weed</string>
     <string name="treatment_name">Weed killer</string>
-    <string name="treatment_effect">Steady damage to every weed</string>
+    <string name="treatment_effect">Each purchase adds 0.5 damage per second to every weed</string>
     <string name="plant_name">Plant</string>
     <string name="plant_effect">Earns gold over time</string>
     <string name="upgrade_level_and_price">Level %1$d · Price: %2$d gold</string>

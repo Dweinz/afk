@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -35,6 +36,13 @@ class GardenScreenTest {
 
         rule.onNodeWithText("Start over").performClick()
         garden.assertIsDisplayed()
+    }
+
+    @Test
+    fun shopSaysWhatTheWeedKillerDoes() {
+        rule.onNodeWithText("Each purchase adds 0.5 damage per second to every weed")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test

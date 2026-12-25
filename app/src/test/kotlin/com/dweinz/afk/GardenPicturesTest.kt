@@ -50,7 +50,10 @@ class GardenPicturesTest {
     fun gardens() {
         val allUpgrades = Upgrade.entries.associateWith { 3 }
         val midLevel = Game(level = 6, upgrades = allUpgrades).let {
-            it.copy(weeds = listOf(it.maxWeedHealth * 0.4) + it.weeds.drop(5))
+            it.copy(weeds = listOf(it.maxWeedHealth * 0.4) + it.weeds.drop(5).map { health -> health * 0.7 })
+        }
+        val level30 = Game(level = 30, upgrades = allUpgrades).let {
+            it.copy(weeds = it.weeds.map { health -> health * 0.6 })
         }
         val games = mapOf(
             "new-run" to Game(),
@@ -58,7 +61,7 @@ class GardenPicturesTest {
             "plant-1" to Game(upgrades = mapOf(Upgrade.Plant to 1)),
             "plant-2" to Game(upgrades = mapOf(Upgrade.Plant to 2)),
             "plant-3" to Game(upgrades = mapOf(Upgrade.Plant to 3)),
-            "level-30" to Game(level = 30, upgrades = allUpgrades),
+            "level-30" to level30,
         )
         var game by mutableStateOf(Game())
         rule.setContent { AfkTheme { Garden(game) } }
