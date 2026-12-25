@@ -76,6 +76,7 @@ fun GameScreen(viewModel: GameViewModel) {
                 RunOver(game.level, viewModel::startOver)
             } else {
                 Status(game)
+                Garden(game)
                 Shop(game, viewModel::buy)
             }
         }
