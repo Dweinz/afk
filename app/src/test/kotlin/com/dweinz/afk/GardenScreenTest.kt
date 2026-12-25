@@ -8,7 +8,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -25,24 +25,22 @@ class GardenScreenTest {
     private val garden get() = rule.onNodeWithTag("garden")
 
     @Test
-    fun gardenIsAboveTheShopDuringARun() {
+    fun gardenIsAboveTheInventoryDuringARun() {
         garden.assertIsDisplayed()
         val gardenBottom = garden.getUnclippedBoundsInRoot().bottom
-        assertTrue(gardenBottom <= rule.onNodeWithText("Shop").getUnclippedBoundsInRoot().top)
+        assertTrue(gardenBottom <= rule.onNodeWithText("Inventory").getUnclippedBoundsInRoot().top)
 
-        rule.mainClock.advanceTimeBy(80_000)
+        val viewModel = ViewModelProvider(rule.activity)[GameViewModel::class.java]
+        rule.runOnIdle { while (viewModel.game.offer == null) viewModel.step() }
+        rule.onNodeWithText("Level 1 cleared").assertIsDisplayed()
+        garden.assertDoesNotExist()
+
+        rule.runOnIdle { while (!viewModel.game.isOver) viewModel.step() }
         rule.onNodeWithText("Run over").assertIsDisplayed()
         garden.assertDoesNotExist()
 
         rule.onNodeWithText("Start over").performClick()
         garden.assertIsDisplayed()
-    }
-
-    @Test
-    fun shopSaysWhatTheWeedKillerDoes() {
-        rule.onNodeWithText("Each purchase adds 0.5 damage per second to every weed")
-            .performScrollTo()
-            .assertIsDisplayed()
     }
 
     @Test

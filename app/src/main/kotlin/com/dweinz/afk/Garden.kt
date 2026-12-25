@@ -57,7 +57,7 @@ fun gardenState(game: Game) = GardenState(
     weeds = game.weeds.indices.map { game.startingWeeds - game.weeds.size + it },
     health = game.weeds.map { (it / game.maxWeedHealth).toFloat().coerceIn(0f, 1f) },
     plantStage = game.upgradeLevel(Upgrade.Plant).coerceAtMost(3),
-    hasWeedKiller = game.upgradeLevel(Upgrade.Treatment) > 0,
+    hasWeedKiller = game.upgradeLevel(Upgrade.WeedKiller) > 0,
 )
 
 /** Slots in [before]'s layout whose weeds are gone in [after]. */
@@ -152,7 +152,7 @@ fun Garden(game: Game) {
     val sway = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing)))
     val swing = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(800, easing = LinearEasing)))
 
-    val shape = MaterialTheme.shapes.medium // The same as the shop's cards
+    val shape = MaterialTheme.shapes.medium // The same as the offer's cards
     Canvas(
         Modifier
             .fillMaxWidth()
