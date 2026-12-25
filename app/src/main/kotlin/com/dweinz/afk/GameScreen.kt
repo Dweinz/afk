@@ -30,8 +30,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -135,31 +137,35 @@ private fun Gold(game: Game) {
 
 @Composable
 private fun OfferChoice(game: Game, offer: Offer, onPick: (Upgrade) -> Unit, onRefresh: () -> Unit) {
-    Heading(stringResource(R.string.level_cleared, game.level))
-    // Small enough for one line, so that the cards don't move as the digits change.
-    Text(
-        stringResource(R.string.choose_one, secondsLeft(offer.stepsLeft)),
-        style = MaterialTheme.typography.bodyMedium,
-    )
-    offer.cards.forEach { upgrade ->
-        val level = game.upgradeLevel(upgrade)
-        Card(onClick = { onPick(upgrade) }, modifier = Modifier.semantics { role = Role.Button }) {
-            UpgradeRow(
-                upgrade,
-                tag = if (level == 0) stringResource(R.string.new_upgrade) else levelTag(level),
-                modifier = Modifier.padding(12.dp),
-                change = stringResource(
-                    R.string.stat_change,
-                    stringResource(upgrade.statRes),
-                    game.statText(upgrade),
-                    game.raised(upgrade).statText(upgrade),
-                ),
-            )
+    val title = stringResource(R.string.level_cleared, game.level)
+    // The offer opens by itself and is timed, so the pane title makes screen readers announce it.
+    Column(Modifier.semantics { paneTitle = title }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Heading(title)
+        // Small enough for one line, so that the cards don't move as the digits change.
+        Text(
+            stringResource(R.string.choose_one, secondsLeft(offer.stepsLeft)),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        offer.cards.forEach { upgrade ->
+            val level = game.upgradeLevel(upgrade)
+            Card(onClick = { onPick(upgrade) }, modifier = Modifier.semantics { role = Role.Button }) {
+                UpgradeRow(
+                    upgrade,
+                    tag = if (level == 0) stringResource(R.string.new_upgrade) else levelTag(level),
+                    modifier = Modifier.padding(12.dp),
+                    change = stringResource(
+                        R.string.stat_change,
+                        stringResource(upgrade.statRes),
+                        game.statText(upgrade),
+                        game.raised(upgrade).statText(upgrade),
+                    ),
+                )
+            }
         }
-    }
-    Gold(game)
-    Button(onClick = onRefresh, enabled = game.canRefresh) {
-        Text(stringResource(R.string.refresh, game.refreshPrice.toLong()))
+        Gold(game)
+        Button(onClick = onRefresh, enabled = game.canRefresh) {
+            Text(stringResource(R.string.refresh, game.refreshPrice.toLong()))
+        }
     }
 }
 
@@ -173,14 +179,16 @@ private fun Inventory(game: Game) {
 
 @Composable
 private fun InventoryGroup(name: String, owned: List<Upgrade>, game: Game) {
-    Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-    if (owned.isEmpty()) Text(stringResource(R.string.none_yet))
-    owned.forEach {
-        UpgradeRow(
-            it,
-            tag = levelTag(game.upgradeLevel(it)),
-            modifier = Modifier.semantics(mergeDescendants = true) {},
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        if (owned.isEmpty()) Text(stringResource(R.string.none_yet))
+        owned.forEach {
+            UpgradeRow(
+                it,
+                tag = levelTag(game.upgradeLevel(it)),
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+            )
+        }
     }
 }
 
@@ -200,7 +208,10 @@ private fun UpgradeRow(upgrade: Upgrade, tag: String, modifier: Modifier, change
                 Text(stringResource(upgrade.nameRes), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Text(tag, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
-            if (change != null) Text(change, style = MaterialTheme.typography.bodyMedium)
+            if (change != null) {
+                // Balanced lines, because filling the first one can split a value after its slash.
+                Text(change, style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading))
+            }
         }
     }
 }

@@ -33,7 +33,8 @@
     <string name="stall_stat">Bonus gold from weeds</string>
     <string name="sundial_stat">Time per level</string>
     <string name="stat">%1$s: %2$s</string>
-    <string name="stat_change">%1$s: %2$s → %3$s</string>
+    <!-- Non-breaking spaces keep the old and new values on one line. -->
+    <string name="stat_change">%1$s: %2$s\u00A0→\u00A0%3$s</string>
     <string name="per_second">%1$s/s</string>
     <string name="percent">%1$s%%</string>
     <string name="seconds">%1$s s</string>

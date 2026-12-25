@@ -3,6 +3,7 @@ package com.dweinz.afk
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -85,6 +86,8 @@ class MainActivityTest {
     fun picksACardAfterALevel() {
         finishLevel1()
         rule.onNodeWithText("Level 1 cleared").assertIsDisplayed()
+        // Screen readers announce the offer when it opens.
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Level 1 cleared")).assertExists()
         assertShows("Choose one. The first card is picked in 10 s", "Gold: 10")
         rule.onNodeWithText("Refresh (10 gold)").assertIsEnabled()
         rule.onNodeWithText("Weeds left", substring = true).assertDoesNotExist()
@@ -97,7 +100,7 @@ class MainActivityTest {
         val (name, tag, change) = cardTexts()[1]
         assertEquals(if (name == "Hoe") "LVL 1" else "NEW", tag)
         val (stat, values) = change.split(": ")
-        val (old, new) = values.split(" → ")
+        val (old, new) = values.split("\u00A0→\u00A0")
         assertShows("$stat: $old")
         cards[1].performScrollTo().performClick()
 
