@@ -1,10 +1,14 @@
 # afk
 
 A native Android app in Kotlin and Jetpack Compose (Material 3), built with
-Gradle. One module, `app`, package `com.dweinz.afk`. It is a starter so far: one
-screen showing the app's name.
+Gradle. One module, `app`, package `com.dweinz.afk`. It is an AFK roguelike set in
+a garden: weeds are cleared automatically and give gold, gold buys upgrades,
+levels get harder, and running out of time ends the run.
 
 - `app/src/main/kotlin/`: code. The theme is `AfkTheme` in `MainActivity.kt`.
+  - `Game.kt`: the game rules and balance values. Plain Kotlin, no Android or
+    Compose; time advances only through `Game.step()`.
+  - `GameScreen.kt`: the game screen and `GameViewModel`, which holds the run.
 - `app/src/main/res/values/strings.xml`: all user-visible text.
 - `app/src/test/kotlin/`: tests. Compose UI tests run on the JVM through
   Robolectric; copy the setup in `MainActivityTest.kt`.
