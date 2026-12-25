@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -35,8 +36,12 @@ class MainActivityTest {
     private val newRunStats = arrayOf(
         "Hoe damage: 3/s",
         "Weed killer damage to each weed: 0/s",
+        "Hose damage to the first 3 weeds: 0/s",
+        "Rake damage to each weed: 0/sweep",
         "Gold over time: 0/s",
         "Damage bonus: 0%",
+        "Crit chance: 10%",
+        "Crit damage: 200%",
         "Bonus gold from weeds: 0%",
         "Time per level: 30 s",
     )
@@ -56,8 +61,14 @@ class MainActivityTest {
 
     private fun top(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().top
 
-    /** Level 1 takes 17 s and pays 10 gold; the offer has just started. */
-    private fun finishLevel1() = rule.mainClock.advanceTimeBy(17_500)
+    private val viewModel get() = ViewModelProvider(rule.activity)[GameViewModel::class.java]
+
+    /** Level 1 pays 10 gold; the offer has just started. */
+    private fun finishLevel1() = rule.runOnIdle { while (viewModel.game.offer == null) viewModel.step() }
+
+    /** How much there is depends on the crits. */
+    private fun goldText() = rule.onNodeWithText("Gold: ", substring = true)
+        .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
 
     @Test
     fun showsNewRunOnLaunch() {
@@ -110,7 +121,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun refreshShowsTheOtherCards() {
+    fun refreshShowsOtherCards() {
         finishLevel1()
         val before = cardTexts().map { it.first() }
         rule.onNodeWithText("Refresh (10 gold)").performScrollTo().performClick()
@@ -150,7 +161,6 @@ class MainActivityTest {
 
     @Test
     fun failedRunCanStartOver() {
-        val viewModel = ViewModelProvider(rule.activity)[GameViewModel::class.java]
         rule.runOnIdle { while (!viewModel.game.isOver) viewModel.step() }
         assertShows("Run over", "You reached level ${viewModel.game.level}", "Start over")
         rule.onNodeWithText("Inventory").assertDoesNotExist()
@@ -162,10 +172,14 @@ class MainActivityTest {
 
     @Test
     fun recreatingKeepsTheRun() {
-        rule.mainClock.advanceTimeBy(5_500)
-        assertShows("Time left: 25 s", "Gold: 2")
+        // Between two hits of the hoe, so that no crit changes the gold meanwhile.
+        rule.mainClock.advanceTimeBy(5_600)
+        assertShows("Time left: 25 s")
+        // Even without crits, the first weed is gone after 3.5 s.
+        val gold = goldText()
+        assertNotEquals("Gold: 0", gold)
         rule.activityRule.scenario.recreate()
-        assertShows("Time left: 25 s", "Gold: 2")
+        assertShows("Time left: 25 s", gold)
         rule.mainClock.advanceTimeBy(2_000)
         assertShows("Time left: 23 s")
     }

@@ -20,22 +20,31 @@
     <string name="none_yet">None yet</string>
     <string name="hoe_name">Hoe</string>
     <string name="weed_killer_name">Weed killer</string>
+    <string name="hose_name">Garden hose</string>
+    <string name="rake_name">Rake</string>
     <string name="plant_name">Plant</string>
     <string name="gloves_name">Gardening gloves</string>
+    <string name="clover_name">Four-leaf clover</string>
+    <string name="whetstone_name">Whetstone</string>
     <string name="stall_name">Market stall</string>
     <string name="sundial_name">Sundial</string>
 
     <string name="stats">Stats</string>
     <string name="hoe_stat">Hoe damage</string>
     <string name="weed_killer_stat">Weed killer damage to each weed</string>
+    <string name="hose_stat">Hose damage to the first 3 weeds</string>
+    <string name="rake_stat">Rake damage to each weed</string>
     <string name="plant_stat">Gold over time</string>
     <string name="gloves_stat">Damage bonus</string>
+    <string name="clover_stat">Crit chance</string>
+    <string name="whetstone_stat">Crit damage</string>
     <string name="stall_stat">Bonus gold from weeds</string>
     <string name="sundial_stat">Time per level</string>
     <string name="stat">%1$s: %2$s</string>
     <!-- Non-breaking spaces keep the old and new values on one line. -->
     <string name="stat_change">%1$s: %2$s\u00A0→\u00A0%3$s</string>
     <string name="per_second">%1$s/s</string>
+    <string name="per_sweep">%1$s/sweep</string>
     <string name="percent">%1$s%%</string>
     <string name="seconds">%1$s s</string>
 
