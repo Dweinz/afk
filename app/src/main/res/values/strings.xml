@@ -8,16 +8,35 @@
     <string name="weed_health">Weed health: %1$d / %2$d</string>
     <string name="gold">Gold: %1$d</string>
 
-    <string name="shop">Shop</string>
-    <string name="tool_name">Better tool</string>
-    <string name="tool_effect">More damage to the current weed</string>
-    <string name="treatment_name">Weed killer</string>
-    <string name="treatment_effect">Each purchase adds 0.5 damage per second to every weed</string>
+    <string name="level_cleared">Level %1$d cleared</string>
+    <string name="choose_one">Choose one. The first card is picked in %1$d s</string>
+    <string name="new_upgrade">NEW</string>
+    <string name="upgrade_level">LVL %1$d</string>
+    <string name="refresh">Refresh (%1$d gold)</string>
+
+    <string name="inventory">Inventory</string>
+    <string name="weapons">Weapons</string>
+    <string name="passive_upgrades">Passive upgrades</string>
+    <string name="none_yet">None yet</string>
+    <string name="hoe_name">Hoe</string>
+    <string name="weed_killer_name">Weed killer</string>
     <string name="plant_name">Plant</string>
-    <string name="plant_effect">Earns gold over time</string>
-    <string name="upgrade_level_and_price">Level %1$d · Price: %2$d gold</string>
-    <string name="buy">Buy</string>
-    <string name="buy_upgrade">Buy %1$s</string>
+    <string name="gloves_name">Gardening gloves</string>
+    <string name="stall_name">Market stall</string>
+    <string name="sundial_name">Sundial</string>
+
+    <string name="stats">Stats</string>
+    <string name="hoe_stat">Hoe damage</string>
+    <string name="weed_killer_stat">Weed killer damage to each weed</string>
+    <string name="plant_stat">Gold over time</string>
+    <string name="gloves_stat">Damage bonus</string>
+    <string name="stall_stat">Bonus gold from weeds</string>
+    <string name="sundial_stat">Time per level</string>
+    <string name="stat">%1$s: %2$s</string>
+    <string name="stat_change">%1$s: %2$s → %3$s</string>
+    <string name="per_second">%1$s/s</string>
+    <string name="percent">%1$s%%</string>
+    <string name="seconds">%1$s s</string>
 
     <string name="run_over">Run over</string>
     <string name="level_reached">You reached level %1$d</string>

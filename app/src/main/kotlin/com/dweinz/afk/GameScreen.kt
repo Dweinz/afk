@@ -1,5 +1,6 @@
 package com.dweinz.afk
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,29 +9,37 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
@@ -42,8 +51,12 @@ class GameViewModel : ViewModel() {
         game = game.step()
     }
 
-    fun buy(upgrade: Upgrade) {
-        game = game.buy(upgrade)
+    fun pick(upgrade: Upgrade) {
+        game = game.pick(upgrade)
+    }
+
+    fun refresh() {
+        game = game.refresh()
     }
 
     fun startOver() {
@@ -64,20 +77,28 @@ fun GameScreen(viewModel: GameViewModel) {
     }
 
     val game = viewModel.game
+    // A scroll state of its own makes each offer start at the top.
+    val scrollState = key(game.offer != null) { rememberScrollState() }
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (game.isOver) {
                 RunOver(game.level, viewModel::startOver)
             } else {
-                Status(game)
-                Garden(game)
-                Shop(game, viewModel::buy)
+                val offer = game.offer
+                if (offer != null) {
+                    OfferChoice(game, offer, viewModel::pick, viewModel::refresh)
+                } else {
+                    Status(game)
+                    Garden(game)
+                }
+                Inventory(game)
+                Stats(game)
             }
         }
     }
@@ -94,55 +115,112 @@ private fun RunOver(level: Int, onStartOver: () -> Unit) {
 private fun Status(game: Game) {
     Heading(stringResource(R.string.level, game.level))
     // Round up, so nothing shows 0 while there is some left.
-    val secondsLeft = ceil(game.stepsLeft.toDouble() / STEPS_PER_SECOND).toInt()
     val health = ceil(game.weeds.first()).toLong()
     val maxHealth = ceil(game.maxWeedHealth).toLong()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.time_left, secondsLeft))
+        Text(stringResource(R.string.time_left, secondsLeft(game.stepsLeft)))
         Text(stringResource(R.string.weeds_left, game.weeds.size))
         Text(stringResource(R.string.weed_health, health, maxHealth))
-        // toLong rounds down, so gold never looks like enough when it isn't.
-        Text(stringResource(R.string.gold, game.gold.toLong()))
+        Gold(game)
+    }
+}
+
+private fun secondsLeft(steps: Int) = ceil(steps.toDouble() / STEPS_PER_SECOND).toInt()
+
+@Composable
+private fun Gold(game: Game) {
+    // toLong rounds down, so gold never looks like enough when it isn't.
+    Text(stringResource(R.string.gold, game.gold.toLong()))
+}
+
+@Composable
+private fun OfferChoice(game: Game, offer: Offer, onPick: (Upgrade) -> Unit, onRefresh: () -> Unit) {
+    Heading(stringResource(R.string.level_cleared, game.level))
+    // Small enough for one line, so that the cards don't move as the digits change.
+    Text(
+        stringResource(R.string.choose_one, secondsLeft(offer.stepsLeft)),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    offer.cards.forEach { upgrade ->
+        val level = game.upgradeLevel(upgrade)
+        Card(onClick = { onPick(upgrade) }, modifier = Modifier.semantics { role = Role.Button }) {
+            UpgradeRow(
+                upgrade,
+                tag = if (level == 0) stringResource(R.string.new_upgrade) else levelTag(level),
+                modifier = Modifier.padding(12.dp),
+                change = stringResource(
+                    R.string.stat_change,
+                    stringResource(upgrade.statRes),
+                    game.statText(upgrade),
+                    game.raised(upgrade).statText(upgrade),
+                ),
+            )
+        }
+    }
+    Gold(game)
+    Button(onClick = onRefresh, enabled = game.canRefresh) {
+        Text(stringResource(R.string.refresh, game.refreshPrice.toLong()))
     }
 }
 
 @Composable
-private fun Shop(game: Game, onBuy: (Upgrade) -> Unit) {
-    Heading(stringResource(R.string.shop))
-    Upgrade.entries.forEach { upgrade ->
-        val name = stringResource(upgrade.nameRes)
-        val buyLabel = stringResource(R.string.buy_upgrade, name)
-        Card {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(upgrade.effectRes), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        stringResource(
-                            R.string.upgrade_level_and_price,
-                            game.upgradeLevel(upgrade),
-                            game.price(upgrade).toLong(),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                Button(
-                    onClick = { onBuy(upgrade) },
-                    modifier = Modifier.semantics { contentDescription = buyLabel },
-                    enabled = game.canBuy(upgrade),
-                ) {
-                    Text(stringResource(R.string.buy))
-                }
+private fun Inventory(game: Game) {
+    Heading(stringResource(R.string.inventory))
+    val (weapons, passives) = Upgrade.entries.filter { game.upgradeLevel(it) > 0 }.partition { it.isWeapon }
+    InventoryGroup(stringResource(R.string.weapons), weapons, game)
+    InventoryGroup(stringResource(R.string.passive_upgrades), passives, game)
+}
+
+@Composable
+private fun InventoryGroup(name: String, owned: List<Upgrade>, game: Game) {
+    Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    if (owned.isEmpty()) Text(stringResource(R.string.none_yet))
+    owned.forEach {
+        UpgradeRow(
+            it,
+            tag = levelTag(game.upgradeLevel(it)),
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+        )
+    }
+}
+
+@Composable
+private fun levelTag(level: Int) = stringResource(R.string.upgrade_level, level)
+
+@Composable
+private fun UpgradeRow(upgrade: Upgrade, tag: String, modifier: Modifier, change: String? = null) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(upgrade.iconRes), contentDescription = null, Modifier.size(36.dp))
+        Column(Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(upgrade.nameRes), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(tag, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
+            if (change != null) Text(change, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
+
+@Composable
+private fun Stats(game: Game) {
+    Heading(stringResource(R.string.stats))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Upgrade.entries.forEach {
+            Text(stringResource(R.string.stat, stringResource(it.statRes), game.statText(it)))
+        }
+    }
+}
+
+@Composable
+private fun Game.statText(upgrade: Upgrade) = stringResource(upgrade.unitRes, formatNumber(stat(upgrade)))
+
+/** At most one decimal. */
+internal fun formatNumber(value: Double): String =
+    DecimalFormat("0.#", DecimalFormatSymbols(Locale.ROOT)).format(value)
 
 @Composable
 private fun Heading(text: String) {
@@ -152,15 +230,40 @@ private fun Heading(text: String) {
 @get:StringRes
 private val Upgrade.nameRes
     get() = when (this) {
-        Upgrade.Tool -> R.string.tool_name
-        Upgrade.Treatment -> R.string.treatment_name
+        Upgrade.Hoe -> R.string.hoe_name
+        Upgrade.WeedKiller -> R.string.weed_killer_name
         Upgrade.Plant -> R.string.plant_name
+        Upgrade.Gloves -> R.string.gloves_name
+        Upgrade.Stall -> R.string.stall_name
+        Upgrade.Sundial -> R.string.sundial_name
     }
 
 @get:StringRes
-private val Upgrade.effectRes
+private val Upgrade.statRes
     get() = when (this) {
-        Upgrade.Tool -> R.string.tool_effect
-        Upgrade.Treatment -> R.string.treatment_effect
-        Upgrade.Plant -> R.string.plant_effect
+        Upgrade.Hoe -> R.string.hoe_stat
+        Upgrade.WeedKiller -> R.string.weed_killer_stat
+        Upgrade.Plant -> R.string.plant_stat
+        Upgrade.Gloves -> R.string.gloves_stat
+        Upgrade.Stall -> R.string.stall_stat
+        Upgrade.Sundial -> R.string.sundial_stat
+    }
+
+@get:StringRes
+private val Upgrade.unitRes
+    get() = when (this) {
+        Upgrade.Hoe, Upgrade.WeedKiller, Upgrade.Plant -> R.string.per_second
+        Upgrade.Gloves, Upgrade.Stall -> R.string.percent
+        Upgrade.Sundial -> R.string.seconds
+    }
+
+@get:DrawableRes
+private val Upgrade.iconRes
+    get() = when (this) {
+        Upgrade.Hoe -> R.drawable.ic_upgrade_hoe
+        Upgrade.WeedKiller -> R.drawable.ic_upgrade_weed_killer
+        Upgrade.Plant -> R.drawable.ic_upgrade_plant
+        Upgrade.Gloves -> R.drawable.ic_upgrade_gloves
+        Upgrade.Stall -> R.drawable.ic_upgrade_stall
+        Upgrade.Sundial -> R.drawable.ic_upgrade_sundial
     }

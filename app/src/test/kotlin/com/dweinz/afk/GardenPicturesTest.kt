@@ -84,16 +84,27 @@ class GardenPicturesTest {
     }
 
     @Test
-    fun screenInLight() = saveScreen("screen-light")
+    fun screenInLight() = saveScreen("screen-light", normalPlay())
 
     @Test
     @Config(qualifiers = "+night")
-    fun screenInDark() = saveScreen("screen-dark")
+    fun screenInDark() = saveScreen("screen-dark", normalPlay())
 
-    private fun saveScreen(name: String) {
-        // Enough gold for one button to be enabled.
-        val viewModel = GameViewModel()
-        while (viewModel.game.gold < 10) viewModel.step()
+    @Test
+    fun offerInLight() = saveScreen("offer-light", offer())
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun offerInDark() = saveScreen("offer-dark", offer())
+
+    /** An offer with the weed killer, whose text is the longest. */
+    private fun offer() = generateSequence {
+        GameViewModel().apply { while (game.offer == null) step() }
+    }.first { Upgrade.WeedKiller in it.game.offer!!.cards }
+
+    private fun normalPlay() = GameViewModel().apply { while (game.gold < 4) step() }
+
+    private fun saveScreen(name: String, viewModel: GameViewModel) {
         rule.setContent { AfkTheme { GameScreen(viewModel) } }
         save(name, picture(rule.onRoot()))
     }

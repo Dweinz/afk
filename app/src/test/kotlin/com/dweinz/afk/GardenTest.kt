@@ -26,12 +26,12 @@ class GardenTest {
 
     @Test
     fun remainingWeedsKeepTheirPositions() {
-        var game = Game(upgrades = mapOf(Upgrade.Treatment to 5))
-        while (game.level == 1) {
+        var game = Game(upgrades = mapOf(Upgrade.WeedKiller to 5))
+        while (game.offer == null) {
             val before = gardenState(game)
             game = game.step()
             val after = gardenState(game)
-            if (game.level == 1) assertEquals(before.weeds.takeLast(after.weeds.size), after.weeds)
+            assertEquals(before.weeds.takeLast(after.weeds.size), after.weeds)
         }
     }
 
@@ -73,8 +73,8 @@ class GardenTest {
             gardenState((1..STEPS_PER_SECOND).fold(Game(upgrades = upgrades)) { game, _ -> game.step() }).health.drop(1)
 
         assertEquals(List(4) { 1f }, waitingAfterASecond(emptyMap()))
-        // 0.5 of 10 health, as the shop says.
-        val waiting = waitingAfterASecond(mapOf(Upgrade.Treatment to 1))
+        // 0.5 of 10 health, as the stats say.
+        val waiting = waitingAfterASecond(mapOf(Upgrade.WeedKiller to 1))
         assertEquals(4, waiting.size)
         waiting.forEach { assertEquals(0.95f, it, 1e-6f) }
     }
@@ -83,7 +83,7 @@ class GardenTest {
     fun upgradesShow() {
         fun state(upgrade: Upgrade, level: Int) = gardenState(Game(upgrades = mapOf(upgrade to level)))
         assertEquals(listOf(0, 1, 2, 3, 3), (0..4).map { state(Upgrade.Plant, it).plantStage })
-        assertEquals(listOf(false, true, true), (0..2).map { state(Upgrade.Treatment, it).hasWeedKiller })
+        assertEquals(listOf(false, true, true), (0..2).map { state(Upgrade.WeedKiller, it).hasWeedKiller })
     }
 
     @Test
@@ -108,6 +108,8 @@ class GardenTest {
         listOf<ColorScheme>(LightColors, DarkColors).forEach {
             assertContrast(it.onSurface, it.surface)
             assertContrast(it.onSurface, it.surfaceContainerHighest)
+            assertContrast(it.primary, it.surface)
+            assertContrast(it.primary, it.surfaceContainerHighest)
             assertContrast(it.onPrimary, it.primary)
         }
     }

@@ -2,8 +2,10 @@
 
 A native Android app in Kotlin and Jetpack Compose (Material 3), built with
 Gradle. One module, `app`, package `com.dweinz.afk`. It is an AFK roguelike set in
-a garden: weeds are cleared automatically and give gold, gold buys upgrades,
-levels get harder, and running out of time ends the run.
+a garden: weeds are cleared automatically and give gold, levels get harder, and
+running out of time ends the run. After each cleared level the player picks one
+of three free upgrades, or the first is picked after 10 s. Gold pays for Refresh,
+which deals the other three.
 
 - `app/src/main/kotlin/`: code. The theme is `AfkTheme` in `MainActivity.kt`.
   - `Game.kt`: the game rules and balance values. Plain Kotlin, no Android or
@@ -13,6 +15,8 @@ levels get harder, and running out of time ends the run.
     plain code derived from `Game`; the rest is Compose drawing and animation.
 - `app/src/main/res/mipmap-anydpi/ic_launcher.xml`: the launcher icon. Its
   layers are the vectors `app/src/main/res/drawable/ic_launcher_*.xml`.
+- `app/src/main/res/drawable/ic_upgrade_*.xml`: the upgrades' icons, one colour
+  each so that the theme can tint them.
 - `app/src/main/res/values/strings.xml`: all user-visible text.
 - `app/src/test/kotlin/`: tests. Compose UI tests run on the JVM through
   Robolectric; copy the setup in `MainActivityTest.kt`.
@@ -32,7 +36,7 @@ levels get harder, and running out of time ends the run.
 `lintDebug testDebugUnitTest assembleDebug`. It needs no device or emulator, so
 test UI behaviour in local (JVM) tests under `src/test`.
 
-To see the garden and icon without a device, run
+To see the garden, offer and icon without a device, run
 `./gradlew testDebugUnitTest --rerun`. `GardenPicturesTest.kt` writes PNGs to
 `app/build/garden-images/` for you to open; they are not compared or committed.
 
