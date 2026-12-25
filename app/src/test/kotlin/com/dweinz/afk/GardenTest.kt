@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,6 +47,10 @@ class GardenTest {
                 assertInside(hoeBounds(weed), width)
                 assertTrue(weed.width >= 12)
                 assertTrue(bar.top >= DECOR_BASE)
+                val burst = burstBounds(weed).deflate(0.01f)
+                assertEquals(burst, burst.intersect(weed))
+                assertFalse(burst.overlaps(bar))
+                assertFalse(burst.overlaps(waitingHealthBarBounds(weed)))
                 // A waiting weed's bar stays within the weed, and so clear of the others.
                 val waitingBar = waitingHealthBarBounds(weed)
                 assertEquals(waitingBar, waitingBar.intersect(weed))
@@ -55,6 +60,42 @@ class GardenTest {
             }
             assertEquals(count, weeds.map { it.center }.toSet().size)
         }
+    }
+
+    @Test
+    fun decorationsDoNotOverlap() {
+        val decorations = listOf(Upgrade.Plant, Upgrade.WeedKiller, Upgrade.Hose, Upgrade.Rake)
+        for (width in 288..800) {
+            val bounds = decorations.map { decorBounds(it, width.toFloat()) }
+            bounds.forEachIndexed { i, one ->
+                assertInside(one, width.toFloat())
+                bounds.drop(i + 1).forEach { assertFalse("$one $it at $width", one.overlaps(it)) }
+            }
+        }
+    }
+
+    @Test
+    fun critsBurstOnTheWeedsTheyHit() {
+        // Two weeds are already gone.
+        fun hit(weapon: Upgrade, crits: Random, health: Double = 1000.0): Game {
+            val start = Game(level = 4, upgrades = mapOf(weapon to 1), weeds = List(5) { health } + 1000.0)
+            return generateSequence(start) { it.step(crits) }.first { it.hits.isNotEmpty() }
+        }
+        val expected = mapOf(
+            Upgrade.Hoe to setOf(2),
+            Upgrade.Hose to setOf(2, 3, 4),
+            Upgrade.WeedKiller to (2..7).toSet(),
+            Upgrade.Rake to (2..7).toSet(),
+        )
+        expected.forEach { (weapon, slots) ->
+            assertEquals(slots, critWeeds(hit(weapon, AllCrits)))
+            assertEquals(emptySet<Int>(), critWeeds(hit(weapon, NoCrits)))
+            // Weeds cleared by the hit are included.
+            val clearing = hit(weapon, AllCrits, health = 0.1)
+            assertTrue(clearing.weeds.size < 6)
+            assertEquals(slots, critWeeds(clearing))
+        }
+        assertEquals(emptySet<Int>(), critWeeds(Game()))
     }
 
     @Test
@@ -70,7 +111,7 @@ class GardenTest {
     @Test
     fun weedKillerDamageShowsOnWaitingWeeds() {
         fun waitingAfterASecond(upgrades: Map<Upgrade, Int>) =
-            gardenState((1..STEPS_PER_SECOND).fold(Game(upgrades = upgrades)) { game, _ -> game.step() }).health.drop(1)
+            gardenState((1..STEPS_PER_SECOND).fold(Game(upgrades = upgrades)) { game, _ -> game.step(NoCrits) }).health.drop(1)
 
         assertEquals(List(4) { 1f }, waitingAfterASecond(emptyMap()))
         // 0.5 of 10 health, as the stats say.
@@ -84,6 +125,8 @@ class GardenTest {
         fun state(upgrade: Upgrade, level: Int) = gardenState(Game(upgrades = mapOf(upgrade to level)))
         assertEquals(listOf(0, 1, 2, 3, 3), (0..4).map { state(Upgrade.Plant, it).plantStage })
         assertEquals(listOf(false, true, true), (0..2).map { state(Upgrade.WeedKiller, it).hasWeedKiller })
+        assertEquals(listOf(false, true, true), (0..2).map { state(Upgrade.Hose, it).hasHose })
+        assertEquals(listOf(false, true, true), (0..2).map { state(Upgrade.Rake, it).hasRake })
     }
 
     @Test

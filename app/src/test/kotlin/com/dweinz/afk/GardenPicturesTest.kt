@@ -9,17 +9,34 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+internal typealias ComponentRule = AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
+
+// captureToImage waits for a window redraw that Robolectric never makes.
+internal fun ComponentRule.picture(node: SemanticsNodeInteraction): Bitmap {
+    val bounds = node.fetchSemanticsNode().boundsInWindow
+    val bitmap = Bitmap.createBitmap(bounds.width.toInt(), bounds.height.toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.translate(-bounds.left, -bounds.top)
+    runOnUiThread { activity.window.decorView.draw(canvas) }
+    return bitmap
+}
 
 /** Writes pictures to app/build/garden-images for people to look at. */
 @RunWith(RobolectricTestRunner::class)
@@ -34,17 +51,7 @@ class GardenPicturesTest {
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    // captureToImage waits for a window redraw that Robolectric never makes.
-    private fun picture(node: SemanticsNodeInteraction): Bitmap {
-        val bounds = node.fetchSemanticsNode().boundsInWindow
-        val bitmap = Bitmap.createBitmap(bounds.width.toInt(), bounds.height.toInt(), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.translate(-bounds.left, -bounds.top)
-        rule.runOnUiThread { rule.activity.window.decorView.draw(canvas) }
-        return bitmap
-    }
-
-    private fun saveGarden(name: String) = save(name, picture(rule.onNodeWithTag("garden")))
+    private fun saveGarden(name: String) = save(name, rule.picture(rule.onNodeWithTag("garden")))
 
     @Test
     fun gardens() {
@@ -83,6 +90,33 @@ class GardenPicturesTest {
         saveGarden("two-weeds-leaving")
     }
 
+    /** Shows [game] right after a hit that crits, [millis] into the effects. */
+    private fun saveCrit(name: String, game: Game, millis: Long) {
+        fun Game.nextHit() = generateSequence(this) { it.step(AllCrits) }.first { it.hits.isNotEmpty() }
+        var shown by mutableStateOf(game)
+        rule.setContent { AfkTheme { Garden(shown) } }
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { shown = game.nextHit() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(millis)
+        saveGarden(name)
+        // Bursts and sweeps are silent for screen readers.
+        val node = rule.onNodeWithTag("garden").fetchSemanticsNode()
+        assertEquals(listOf(SemanticsProperties.TestTag), node.config.map { it.key })
+        assertTrue(node.children.isEmpty())
+    }
+
+    @Test
+    fun critOnTheCurrentWeed() = saveCrit("crit", Game(weeds = listOf(6.0, 10.0, 10.0, 10.0)), 100)
+
+    @Test
+    fun rakeSweepWithCrits() {
+        val upgrades = mapOf(Upgrade.Rake to 2, Upgrade.Hose to 1)
+        val start = Game(level = 4, upgrades = upgrades, weeds = List(2) { 3.0 } + List(5) { 20.0 })
+        // The next step is the rake's.
+        saveCrit("rake-sweep", start.copy(stepsLeft = start.stepsLeft - 39), 250)
+    }
+
     @Test
     fun screenInLight() = saveScreen("screen-light", normalPlay())
 
@@ -97,16 +131,21 @@ class GardenPicturesTest {
     @Config(qualifiers = "+night")
     fun offerInDark() = saveScreen("offer-dark", offer())
 
-    /** An offer with the weed killer, whose text is the longest. */
-    private fun offer() = generateSequence {
-        GameViewModel().apply { while (game.offer == null) step() }
-    }.first { Upgrade.WeedKiller in it.game.offer!!.cards }
+    /** The cards with the longest texts. */
+    private fun offer() = GameViewModel(
+        Game(gold = 10.0, weeds = emptyList(), offer = Offer(listOf(Upgrade.WeedKiller, Upgrade.Hose, Upgrade.Rake))),
+    )
+
+    @Test
+    @Config(qualifiers = "h1500dp")
+    fun inventoryWithEverything() =
+        saveScreen("inventory-all", GameViewModel(Game(level = 6, upgrades = Upgrade.entries.associateWith { 1 })))
 
     private fun normalPlay() = GameViewModel().apply { while (game.gold < 4) step() }
 
     private fun saveScreen(name: String, viewModel: GameViewModel) {
         rule.setContent { AfkTheme { GameScreen(viewModel) } }
-        save(name, picture(rule.onRoot()))
+        save(name, rule.picture(rule.onRoot()))
     }
 
     @Test
