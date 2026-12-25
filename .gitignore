@@ -1,0 +1,12 @@
+/factory/jobs/
+/.worktrees/
+
+# Android
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+.idea/

@@ -1,0 +1,7 @@
+# Shebang scripts break with CRLF (core.autocrlf on Windows)
+/factory/bin/* text eol=lf
+/factory/checks.sh text eol=lf
+
+# Same for the Gradle wrapper, which every job worktree checks out fresh
+gradlew text eol=lf
+*.jar binary
