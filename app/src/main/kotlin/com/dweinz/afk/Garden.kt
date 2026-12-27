@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -36,29 +37,37 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the garden shows of a [Game]. */
 data class GardenState(
     /** Weeds at the start of the level, which decides the layout. */
     val startingWeeds: Int,
-    /** Slot of each remaining weed; the first is the one being attacked. */
+    /** Slot of each remaining weed; the first is the next to be cleared. */
     val weeds: List<Int>,
     /** Health of each remaining weed, 0..1. */
     val health: List<Float>,
     /** 0 is no plant, 3 is fully grown. */
     val plantStage: Int,
     val hasWeedKiller: Boolean,
+    val hasHose: Boolean,
+    val hasRake: Boolean,
 )
 
 fun gardenState(game: Game) = GardenState(
     startingWeeds = game.startingWeeds,
-    // Weeds are always cleared from the front, so the last one keeps the last slot.
-    weeds = game.weeds.indices.map { game.startingWeeds - game.weeds.size + it },
+    weeds = game.weeds.indices.map { game.firstWeed + it },
     health = game.weeds.map { (it / game.maxWeedHealth).toFloat().coerceIn(0f, 1f) },
     plantStage = game.upgradeLevel(Upgrade.Plant).coerceAtMost(3),
     hasWeedKiller = game.upgradeLevel(Upgrade.WeedKiller) > 0,
+    hasHose = game.upgradeLevel(Upgrade.Hose) > 0,
+    hasRake = game.upgradeLevel(Upgrade.Rake) > 0,
 )
+
+/** Slots of the weeds that took a crit in the latest step, including the ones it cleared. */
+fun critWeeds(game: Game): Set<Int> = game.hits.filter { it.isCrit }.flatMap { it.weeds }.toSet()
 
 /** Slots in [before]'s layout whose weeds are gone in [after]. */
 fun clearedWeeds(before: GardenState, after: GardenState): List<Int> = when {
@@ -74,7 +83,7 @@ const val GARDEN_HEIGHT = 180f
 private const val HORIZON = 48f
 private const val SOIL_TOP = 68f
 
-/** Where the plant and the weed killer stand; everything about weeds is below it. */
+/** Where the plant and the tools stand; everything about weeds is below it. */
 const val DECOR_BASE = 66f
 private const val BED_TOP = 82f
 private const val BED_BOTTOM = 174f
@@ -110,6 +119,37 @@ fun waitingHealthBarBounds(weed: Rect): Rect {
     return Rect(weed.left + margin, weed.bottom - height, weed.right - margin, weed.bottom)
 }
 
+/** A crit's burst, clear of both kinds of health bar. */
+fun burstBounds(weed: Rect): Rect {
+    val radius = (waitingHealthBarBounds(weed).top - weed.top) / 2
+    return Rect(Offset(weed.center.x, weed.top + radius), radius)
+}
+
+/** Where the plant or a tool stands on the grass. */
+private fun decorBase(upgrade: Upgrade, gardenWidth: Float) = Offset(
+    gardenWidth * when (upgrade) {
+        Upgrade.Plant -> 0.2f
+        Upgrade.Hose -> 0.38f
+        Upgrade.Rake -> 0.53f
+        Upgrade.WeedKiller -> 0.7f
+        else -> error("$upgrade doesn't stand on the grass")
+    },
+    DECOR_BASE,
+)
+
+/** The space the plant, fully grown, or a tool takes up. */
+fun decorBounds(upgrade: Upgrade, gardenWidth: Float): Rect {
+    val base = decorBase(upgrade, gardenWidth)
+    fun around(left: Float, right: Float, height: Float) =
+        Rect(base.x - left, base.y - height, base.x + right, base.y)
+    return when (upgrade) {
+        Upgrade.Plant -> around(23f, 23f, 63f)
+        Upgrade.Hose -> around(17f, 21f, 35f)
+        Upgrade.Rake -> around(12f, 12f, 56f)
+        else -> around(22f, 11f, 45f)
+    }
+}
+
 /** Everything the hoe touches during its swing. */
 fun hoeBounds(weed: Rect) = Rect(weed.left - 30, weed.bottom - 36, weed.left + 2, weed.bottom)
 
@@ -142,15 +182,69 @@ private fun rememberExits(state: GardenState): List<Exit> {
 
 private const val EXIT_MILLIS = 350
 
-/** A picture of [game]. Purely decorative: the status text says the same. */
+/** What moves or shows up because of the hits in one level. */
+private class HitEffects {
+    /** The latest game whose hits have been shown. */
+    var shown: Game? = null
+
+    /** 0 and 1 are a hit, 0.5 is the raised hoe. */
+    val swing = Animatable(0f)
+
+    /** The rake's way across the bed; at 1 it is back in its place. */
+    val sweep = Animatable(1f)
+
+    /** The slots showing a crit, with the job that ends each. */
+    val bursts = mutableStateMapOf<Int, Job>()
+}
+
+@Composable
+private fun rememberHitEffects(game: Game): HitEffects {
+    val effects = remember(game.level) { HitEffects() }
+    val scope = rememberCoroutineScope()
+    SideEffect {
+        if (game == effects.shown) return@SideEffect
+        val isFirst = effects.shown == null
+        effects.shown = game
+        fun hasHit(weapon: Upgrade) = game.hits.any { it.weapon == weapon }
+
+        // Starting over at each hit keeps the swing in time with the damage.
+        if (isFirst || hasHit(Upgrade.Hoe)) {
+            scope.launch {
+                effects.swing.snapTo(0f)
+                effects.swing.animateTo(1f, infiniteRepeatable(tween(SWING_MILLIS, easing = LinearEasing)))
+            }
+        }
+        if (hasHit(Upgrade.Rake)) {
+            scope.launch {
+                effects.sweep.snapTo(0f)
+                effects.sweep.animateTo(1f, tween(SWEEP_MILLIS, easing = LinearEasing))
+            }
+        }
+        critWeeds(game).forEach { slot ->
+            effects.bursts[slot]?.cancel()
+            effects.bursts[slot] = scope.launch {
+                // Not an animation, so that the burst also stays when animations are off.
+                delay(BURST_MILLIS)
+                effects.bursts -= slot
+            }
+        }
+    }
+    return effects
+}
+
+private val SWING_MILLIS = Upgrade.Hoe.attack!!.interval * 1000 / STEPS_PER_SECOND
+private const val SWEEP_MILLIS = 500
+private const val BURST_MILLIS = 700L
+
+/** A picture of [game]. Purely decorative, and silent for screen readers. */
 @Composable
 fun Garden(game: Game) {
     val state = gardenState(game)
     val exits = rememberExits(state)
-    // Both phases look at rest at 0 and 1, where they stay when animations are off.
+    val effects = rememberHitEffects(game)
+    // Looks at rest at 0 and 1, where it stays when animations are off.
     val transition = rememberInfiniteTransition()
     val sway = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing)))
-    val swing = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(800, easing = LinearEasing)))
 
     val shape = MaterialTheme.shapes.medium // The same as the offer's cards
     Canvas(
@@ -167,8 +261,11 @@ fun Garden(game: Game) {
             // Everything below is drawn in dp.
             scale(density, Offset.Zero) {
                 drawScenery(width)
-                drawPlant(state.plantStage, Offset(width * 0.2f, DECOR_BASE))
-                if (state.hasWeedKiller) drawWeedKiller(Offset(width * 0.7f, DECOR_BASE))
+                drawPlant(state.plantStage, decorBase(Upgrade.Plant, width))
+                if (state.hasHose) drawHose(decorBase(Upgrade.Hose, width))
+                val isSweeping = effects.sweep.value < 1
+                if (state.hasRake && !isSweeping) drawRake(decorBase(Upgrade.Rake, width))
+                if (state.hasWeedKiller) drawWeedKiller(decorBase(Upgrade.WeedKiller, width))
 
                 val current = weedBounds(state.weeds.first(), state.startingWeeds, width)
                 drawSpotlight(current)
@@ -181,11 +278,15 @@ fun Garden(game: Game) {
                         drawWeed(weedBounds(it, exit.startingWeeds, width), swayAngle(it), left)
                     }
                 }
-                // Only the weed killer damages waiting weeds.
+                drawHoe(hoeBounds(current), effects.swing.value)
+                if (isSweeping) drawSweepingRake(effects.sweep.value, width)
+                effects.bursts.keys.forEach {
+                    drawBurst(burstBounds(weedBounds(it, state.startingWeeds, width)))
+                }
+                // Last, so that nothing covers the health bars. A waiting weed has one once it is damaged.
                 state.weeds.zip(state.health).drop(1).filter { (_, health) -> health < 1 }.forEach { (slot, health) ->
                     drawHealthBar(waitingHealthBarBounds(weedBounds(slot, state.startingWeeds, width)), health)
                 }
-                drawHoe(hoeBounds(current), swing.value)
                 drawHealthBar(healthBarBounds(current, width), state.health.first())
             }
         }
@@ -208,6 +309,7 @@ private val Wood = Color(0xFFE0A860)
 private val Steel = Color(0xFFDDE5EA)
 private val Bloom = Color(0xFFF0569A)
 private val Bottle = Color(0xFFF7F7F2)
+private val HoseBlue = Color(0xFF2F7FE0)
 
 private fun DrawScope.drawScenery(width: Float) {
     drawRect(Sky, size = Size(width, HORIZON + 10))
@@ -274,10 +376,10 @@ private fun DrawScope.drawHealthBar(bounds: Rect, health: Float) {
     drawRect(Health, inside.topLeft, Size(inside.width * health, inside.height))
 }
 
-/** [phase] 0 and 1 are the raised hoe, 0.5 is the hit. */
+/** [phase] 0 and 1 are the hit, 0.5 is the raised hoe. */
 private fun DrawScope.drawHoe(bounds: Rect, phase: Float) {
     val grip = bounds.bottomLeft + Offset(4f, -4f)
-    val lift = (1 + cos(2 * PI.toFloat() * phase)) / 2
+    val lift = (1 - cos(2 * PI.toFloat() * phase)) / 2
     // Drawn along the x axis, blade down.
     rotate(-25 - 45 * lift, grip) {
         val head = grip + Offset(26f, 0f)
@@ -334,4 +436,74 @@ private fun DrawScope.drawWeedKiller(base: Offset) {
     drawLine(Color.White, base + Offset(-3f, -17f), base + Offset(3f, -11f), 2f, StrokeCap.Round)
     drawLine(Color.White, base + Offset(3f, -17f), base + Offset(-3f, -11f), 2f, StrokeCap.Round)
     listOf(-43f, -38f, -33f).forEach { drawCircle(Color.White, 1.3f, base + Offset(-20f, it)) }
+}
+
+/** A coiled hose on a reel, with the nozzle hanging down. */
+private fun DrawScope.drawHose(base: Offset) {
+    val hub = base + Offset(0f, -19f)
+    listOf(-13f, 13f).forEach {
+        drawLine(Outline, hub, base + Offset(it, -1.5f), 5f, StrokeCap.Round)
+        drawLine(Wood, hub, base + Offset(it, -1.5f), 2.5f, StrokeCap.Round)
+    }
+    val end = base + Offset(17.5f, -10f)
+    drawLine(Outline, hub + Offset(13f, 0f), end, 6f, StrokeCap.Round)
+    drawCircle(Outline, 16f, hub)
+    drawCircle(HoseBlue, 14.5f, hub)
+    listOf(11f, 7.5f).forEach { drawCircle(Outline, it, hub, style = Stroke(1.2f)) }
+    drawCircle(Outline, 4.5f, hub)
+    drawCircle(Steel, 3f, hub)
+    drawLine(HoseBlue, hub + Offset(13f, 0f), end, 3.5f, StrokeCap.Round)
+    drawLine(Outline, end, end + Offset(0f, 6f), 6f, StrokeCap.Round)
+    drawLine(Petal, end, end + Offset(0f, 6f), 3.5f, StrokeCap.Round)
+}
+
+private fun DrawScope.drawRake(base: Offset) =
+    drawRake(base + Offset(0f, -8f), width = 19f, tines = 5, tineLength = 6.5f, handle = 46f, stroke = 2f)
+
+/** Drawn along the bed's whole depth and pulled to the right by its handle. */
+private fun DrawScope.drawSweepingRake(progress: Float, width: Float) {
+    val head = Offset(BED_LEFT + (width - BED_LEFT) * progress, (BED_TOP + BED_BOTTOM) / 2)
+    rotate(90f, head) {
+        drawRake(head, width = BED_BOTTOM - BED_TOP - 6, tines = 9, tineLength = 13f, handle = 80f, stroke = 3.5f)
+    }
+}
+
+/** Tines pointing down from [head], the middle of the crossbar, and the handle up. */
+private fun DrawScope.drawRake(head: Offset, width: Float, tines: Int, tineLength: Float, handle: Float, stroke: Float) {
+    val left = head - Offset(width / 2, 0f)
+    fun draw(handleColor: Color, headColor: Color, stroke: Float) {
+        drawLine(handleColor, head, head - Offset(0f, handle), stroke, StrokeCap.Round)
+        drawLine(headColor, left, left + Offset(width, 0f), stroke, StrokeCap.Round)
+        repeat(tines) {
+            val tine = left + Offset(width * it / (tines - 1), 0f)
+            drawLine(headColor, tine, tine + Offset(0f, tineLength), stroke * 0.8f, StrokeCap.Round)
+        }
+    }
+    draw(Outline, Outline, stroke + 2)
+    draw(Wood, Steel, stroke)
+}
+
+/** A star with a radius of 1. */
+private val burst by lazy {
+    Path().apply {
+        repeat(24) {
+            val angle = it * PI.toFloat() / 12
+            val radius = if (it % 2 == 0) 1f else 0.68f
+            val x = sin(angle) * radius
+            val y = -cos(angle) * radius
+            if (it == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+}
+
+/** A spiky burst with an exclamation mark. */
+private fun DrawScope.drawBurst(bounds: Rect) = withTransform({
+    translate(bounds.center.x, bounds.center.y)
+    scale(bounds.width / 2, bounds.width / 2, Offset.Zero)
+}) {
+    drawPath(burst, Outline)
+    scale(0.86f, Offset.Zero) { drawPath(burst, Color.White) }
+    drawLine(Health, Offset(0f, -0.4f), Offset(0f, 0.08f), 0.24f, StrokeCap.Round)
+    drawCircle(Health, 0.14f, Offset(0f, 0.42f))
 }
