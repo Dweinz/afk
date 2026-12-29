@@ -8,14 +8,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Every crit roll gives [roll]; other random choices are left alone. */
+/** Every crit and leaf fall roll gives [roll]; other random choices are left alone. */
 private class FixedRoll(private val roll: Double) : Random() {
     override fun nextBits(bitCount: Int) = Default.nextBits(bitCount)
     override fun nextDouble() = roll
 }
 
 internal val NoCrits: Random = FixedRoll(0.999)
-internal val AllCrits: Random = FixedRoll(0.0)
+// Under the lowest crit chance, but over the chance of a leaf fall.
+internal val AllCrits: Random = FixedRoll(0.05)
+internal val LeafFallNow: Random = FixedRoll(0.0)
 
 class GameTest {
     private fun Game.steps(random: Random = Random) = generateSequence(this) { it.step(random) }.take(100_000)
@@ -222,7 +224,7 @@ class GameTest {
             val level = Game(level = 1 + seed % 12, upgrades = upgrades)
             level.steps(Random(seed)).takeWhile { it.offer == null && !it.isOver }.zipWithNext { before, after ->
                 val expected = before.weeds.mapIndexed { i, health ->
-                    health - after.hits.filter { before.firstWeed + i in it.weeds }.sumOf { hit ->
+                    health - after.hits.filter { before.firstWeed + i in it.weeds && !it.isMiss }.sumOf { hit ->
                         val perHit = when (hit.weapon) {
                             Upgrade.Rake -> 1.0
                             Upgrade.Hose -> 0.2
@@ -271,8 +273,8 @@ class GameTest {
         assertEquals(0.05, new.raised(Upgrade.Plant).step().gold, 1e-9)
         assertEquals(0.05, new.raised(Upgrade.Plant).raised(Upgrade.Stall).step().gold, 1e-9)
         val almostCleared = new.copy(weeds = listOf(0.1, 10.0))
-        assertEquals(2.0, almostCleared.steps().elementAt(5).gold, 1e-9)
-        assertEquals(2.4, almostCleared.raised(Upgrade.Stall).steps().elementAt(5).gold, 1e-9)
+        assertEquals(2.0, almostCleared.steps(NoCrits).elementAt(5).gold, 1e-9)
+        assertEquals(2.4, almostCleared.raised(Upgrade.Stall).steps(NoCrits).elementAt(5).gold, 1e-9)
 
         assertEquals(400, Game(upgrades = mapOf(Upgrade.Sundial to 2)).stepsLeft)
     }
@@ -340,5 +342,59 @@ class GameTest {
         viewModel.startOver()
         assertEquals(Game(), viewModel.game)
         assertEquals(10.0, viewModel.game.refreshPrice, 0.0)
+    }
+
+    @Test
+    fun leavesFallNowAndThenFromLevel3() {
+        listOf(1, 2).forEach { level ->
+            assertFalse(Game(level = level).steps(LeafFallNow).takeWhile { it.level == level }.any { it.isLeafFall })
+        }
+        val game = Game(level = 3)
+        assertFalse(game.isLeafFall)
+        assertFalse(game.steps(NoCrits).take(300).any { it.isLeafFall })
+        val falling = game.step(LeafFallNow)
+        assertTrue(falling.isLeafFall)
+        assertEquals(LEAF_FALL_STEPS, falling.leafFallStepsLeft)
+        assertEquals(game.stepsLeft - 1, falling.stepsLeft)
+
+        // About once every 30 s.
+        val random = Random(1)
+        val starts = (1..100).sumOf { game.copy(weeds = List(5) { 1e9 }).steps(random).take(301).zipWithNext()
+            .count { (before, after) -> !before.isLeafFall && after.leafFallStepsLeft == LEAF_FALL_STEPS } }
+        assertEquals(1.0, starts / 100.0, 0.25)
+    }
+
+    @Test
+    fun everyWeaponMissesWhileLeavesFall() {
+        val all = Game(upgrades = Upgrade.entries.associateWith { 1 }, weeds = List(5) { 1000.0 })
+        // The rake's turn comes during the leaf fall.
+        val falling = all.copy(stepsLeft = all.stepsLeft - 20, leafFallStepsLeft = LEAF_FALL_STEPS)
+        val steps = falling.steps(AllCrits).drop(1).take(LEAF_FALL_STEPS).toList()
+        val during = steps.dropLast(1)
+        during.forEach {
+            assertTrue(it.isLeafFall)
+            assertEquals(all.weeds, it.weeds)
+        }
+        val hits = during.flatMap { it.hits }
+        assertEquals(Upgrade.entries.filter { it.isWeapon }.toSet(), hits.map { it.weapon }.toSet())
+        assertTrue(hits.all { it.isMiss && !it.isCrit })
+        assertEquals(falling.stepsLeft - during.size, during.last().stepsLeft)
+        assertEquals(during.size * 0.05, during.last().gold, 1e-9) // The plant still pays.
+
+        // Then the weapons hit again.
+        val after = steps.last()
+        assertFalse(after.isLeafFall)
+        val next = after.steps(AllCrits).first { it.hits.isNotEmpty() }
+        assertTrue(next.hits.none { it.isMiss })
+        assertTrue(next.weeds.first() < 1000.0)
+    }
+
+    @Test
+    fun leavesDoNotFallDuringAnOfferAndANewLevelStartsWithoutThem() {
+        val cleared = Game(weeds = emptyList(), offer = Offer(listOf(Upgrade.Plant)), leafFallStepsLeft = 3)
+        assertEquals(3, cleared.step(LeafFallNow).leafFallStepsLeft)
+        assertFalse(cleared.pick(Upgrade.Plant).isLeafFall)
+        val level3Offer = offering(Upgrade.Plant, Upgrade.Hoe, Upgrade.Sundial, owned = Game(level = 3))
+        assertFalse(level3Offer.step(LeafFallNow).isLeafFall)
     }
 }
