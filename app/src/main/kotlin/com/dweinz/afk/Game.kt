@@ -189,7 +189,7 @@ data class Game(
         val newGold = gold + income + (weeds.size - remaining.size) * weedGold
 
         return if (remaining.isEmpty()) {
-            copy(gold = newGold, weeds = remaining, offer = newOffer(random), hits = emptyList())
+            copy(gold = newGold, weeds = remaining, offer = newOffer(random), hits = emptyList(), leafFallStepsLeft = leafFall)
         } else {
             copy(gold = newGold, weeds = remaining, stepsLeft = stepsLeft - 1, hits = newHits, leafFallStepsLeft = leafFall)
         }

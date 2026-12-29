@@ -4,6 +4,7 @@ import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -396,5 +397,11 @@ class GameTest {
         assertFalse(cleared.pick(Upgrade.Plant).isLeafFall)
         val level3Offer = offering(Upgrade.Plant, Upgrade.Hoe, Upgrade.Sundial, owned = Game(level = 3))
         assertFalse(level3Offer.step(LeafFallNow).isLeafFall)
+
+        // The last step of a leaf fall hits, and if it clears the level the offer has no leaf fall.
+        val lastFallStep = Game(weeds = listOf(0.01), leafFallStepsLeft = 1).let { it.copy(stepsLeft = it.stepsLeft - 4) }
+        val hit = lastFallStep.step(NoCrits)
+        assertNotNull(hit.offer)
+        assertFalse(hit.isLeafFall)
     }
 }
