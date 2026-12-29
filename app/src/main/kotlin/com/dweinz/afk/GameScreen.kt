@@ -258,6 +258,7 @@ private fun Status(game: Game) {
     val maxHealth = ceil(game.maxWeedHealth).toLong()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.time_left, secondsLeft(game.stepsLeft)))
+        if (game.isLeafFall) Text(stringResource(R.string.leaf_fall), color = MaterialTheme.colorScheme.error)
         Text(stringResource(R.string.weeds_left, game.weeds.size))
         Text(stringResource(R.string.weed_health, health, maxHealth))
         Gold(game)
