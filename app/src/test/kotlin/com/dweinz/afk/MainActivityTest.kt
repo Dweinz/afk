@@ -44,6 +44,7 @@ class MainActivityTest {
         "Crit damage: 200%",
         "Bonus gold from weeds: 0%",
         "Time per level: 30 s",
+        "Walk time to the next weed: 0.5 s",
     )
 
     private val cards = rule.onAllNodes(hasClickAction() and hasText("→", substring = true))

@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -54,6 +55,10 @@ data class GardenState(
     val hasWeedKiller: Boolean,
     val hasHose: Boolean,
     val hasRake: Boolean,
+    /** Slot of the weed the hoe is walking from, or null when it is at the first weed. */
+    val walkFrom: Int?,
+    /** How far the hoe has walked to the first weed, 0..1. */
+    val walkProgress: Float,
 )
 
 fun gardenState(game: Game) = GardenState(
@@ -64,6 +69,9 @@ fun gardenState(game: Game) = GardenState(
     hasWeedKiller = game.upgradeLevel(Upgrade.WeedKiller) > 0,
     hasHose = game.upgradeLevel(Upgrade.Hose) > 0,
     hasRake = game.upgradeLevel(Upgrade.Rake) > 0,
+    // Weeds are cleared from the front, so the hoe was at the one just before.
+    walkFrom = if (game.walkStepsLeft > 0) game.firstWeed - 1 else null,
+    walkProgress = 1 - game.walkStepsLeft.toFloat() / game.walkSteps,
 )
 
 /** Slots of the weeds that took a crit in the latest step, including the ones it cleared. */
@@ -152,6 +160,13 @@ fun decorBounds(upgrade: Upgrade, gardenWidth: Float): Rect {
 
 /** Everything the hoe touches during its swing. */
 fun hoeBounds(weed: Rect) = Rect(weed.left - 30, weed.bottom - 36, weed.left + 2, weed.bottom)
+
+/** Where the hoe is: at the first weed, or on its way there. */
+fun hoeBounds(state: GardenState, gardenWidth: Float): Rect {
+    val at = hoeBounds(weedBounds(state.weeds.first(), state.startingWeeds, gardenWidth))
+    val from = state.walkFrom ?: return at
+    return lerp(hoeBounds(weedBounds(from, state.startingWeeds, gardenWidth)), at, state.walkProgress)
+}
 
 /** Weeds cleared in the same step, on their way out. */
 private class Exit(val startingWeeds: Int, val slots: List<Int>) {
@@ -278,7 +293,8 @@ fun Garden(game: Game) {
                         drawWeed(weedBounds(it, exit.startingWeeds, width), swayAngle(it), left)
                     }
                 }
-                drawHoe(hoeBounds(current), effects.swing.value)
+                // A walking hoe is carried, not swung.
+                drawHoe(hoeBounds(state, width), if (state.walkFrom == null) effects.swing.value else 0f)
                 if (isSweeping) drawSweepingRake(effects.sweep.value, width)
                 effects.bursts.keys.forEach {
                     drawBurst(burstBounds(weedBounds(it, state.startingWeeds, width)))

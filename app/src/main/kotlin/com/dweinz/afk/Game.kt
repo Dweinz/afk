@@ -1,8 +1,10 @@
 package com.dweinz.afk
 
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 // Balance values; n is the upgrade's current level.
@@ -13,6 +15,14 @@ private const val CARDS_PER_OFFER = 3
 private fun weedCount(level: Int) = 4 + level
 private fun weedHealth(level: Int) = 10 * 1.3.pow(level - 1)
 private fun goldPerWeed(level: Int) = 1 + level
+
+/**
+ * Seconds from a cleared weed to the hoe's hit on the next: without boots one swing,
+ * less a tenth for each level of boots, but never less than one step.
+ */
+private const val WALK_SECONDS = 0.5
+private const val WALK_SECONDS_SAVED = 0.1
+private const val MIN_WALK_SECONDS = 1.0 / STEPS_PER_SECOND
 
 private const val REFRESH_BASE_PRICE = 10
 private const val REFRESH_PRICE_GROWTH = 1.5
@@ -32,6 +42,7 @@ enum class Upgrade(val attack: Attack? = null) {
     Whetstone,
     Stall,
     Sundial,
+    Boots,
     ;
 
     val isWeapon get() = attack != null
@@ -39,7 +50,8 @@ enum class Upgrade(val attack: Attack? = null) {
 
 /**
  * The one stat [upgrade] controls: damage per second to each weed hit (per hit for
- * the rake), gold per second, a percentage, or seconds per level.
+ * the rake), gold per second, a percentage, seconds per level, or seconds from a
+ * cleared weed to the hoe's hit on the next.
  */
 private fun stat(upgrade: Upgrade, levels: Map<Upgrade, Int>): Double {
     val n = levels[upgrade] ?: 0
@@ -54,10 +66,13 @@ private fun stat(upgrade: Upgrade, levels: Map<Upgrade, Int>): Double {
         Upgrade.Clover -> min(10.0 + 10 * n, 100.0)
         Upgrade.Whetstone -> 200.0 + 50 * n
         Upgrade.Sundial -> 30.0 + 5 * n
+        Upgrade.Boots -> max(WALK_SECONDS - WALK_SECONDS_SAVED * n, MIN_WALK_SECONDS)
     }
 }
 
 private fun stepsPerLevel(upgrades: Map<Upgrade, Int>) = (stat(Upgrade.Sundial, upgrades) * STEPS_PER_SECOND).toInt()
+
+private fun walkSteps(upgrades: Map<Upgrade, Int>) = (stat(Upgrade.Boots, upgrades) * STEPS_PER_SECOND).roundToInt()
 
 /** One hit by [weapon] on [weeds], which are places in the level's bed counted from 0. */
 data class Hit(val weapon: Upgrade, val isCrit: Boolean, val weeds: IntRange)
@@ -79,6 +94,11 @@ data class Game(
     val refreshes: Int = 0,
     /** The hits in the latest step. Empty in a new level and during an offer. */
     val hits: List<Hit> = emptyList(),
+    /**
+     * The step of the level at which the hoe reaches the first weed, after the one before was
+     * cleared. It hits when it gets there, and at its rhythm from then on.
+     */
+    val hoeArrival: Int = 0,
 ) {
     val isOver get() = stepsLeft == 0
     val maxWeedHealth get() = weedHealth(level)
@@ -88,6 +108,15 @@ data class Game(
     val firstWeed get() = startingWeeds - weeds.size
     val refreshPrice get() = floor(REFRESH_BASE_PRICE * REFRESH_PRICE_GROWTH.pow(refreshes))
     val canRefresh get() = offer != null && gold >= refreshPrice
+
+    /** Steps from a cleared weed to the hoe's hit on the next. */
+    val walkSteps get() = walkSteps(upgrades)
+
+    /** Steps taken in this level. */
+    private val stepsTaken get() = stepsPerLevel(upgrades) - stepsLeft
+
+    /** Steps until the hoe reaches the first weed; 0 when it is there. */
+    val walkStepsLeft get() = (hoeArrival - stepsTaken).coerceAtLeast(0)
 
     fun upgradeLevel(upgrade: Upgrade) = upgrades[upgrade] ?: 0
 
@@ -122,10 +151,14 @@ data class Game(
 
     /** The hits of the weapons whose turn it is in the coming step, with one crit roll each. */
     private fun nextHits(random: Random): List<Hit> {
-        val step = stepsPerLevel(upgrades) - stepsLeft + 1
+        val step = stepsTaken + 1
         return Upgrade.entries.mapNotNull { weapon ->
             val attack = weapon.attack
-            if (attack == null || upgradeLevel(weapon) == 0 || step % attack.interval != 0) return@mapNotNull null
+            // The hoe's rhythm starts when it gets to a weed.
+            val start = if (weapon == Upgrade.Hoe) hoeArrival else 0
+            if (attack == null || upgradeLevel(weapon) == 0 || step < start || (step - start) % attack.interval != 0) {
+                return@mapNotNull null
+            }
             Hit(
                 weapon,
                 isCrit = random.nextDouble() * 100 < stat(Upgrade.Clover),
@@ -166,7 +199,14 @@ data class Game(
         return if (remaining.isEmpty()) {
             copy(gold = newGold, weeds = remaining, offer = newOffer(random), hits = emptyList())
         } else {
-            copy(gold = newGold, weeds = remaining, stepsLeft = stepsLeft - 1, hits = newHits)
+            val isCleared = remaining.size < weeds.size
+            copy(
+                gold = newGold,
+                weeds = remaining,
+                stepsLeft = stepsLeft - 1,
+                hits = newHits,
+                hoeArrival = if (isCleared) stepsTaken + 1 + walkSteps else hoeArrival,
+            )
         }
     }
 }

@@ -2,11 +2,13 @@ package com.dweinz.afk
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -96,6 +98,31 @@ class GardenTest {
             assertEquals(slots, critWeeds(clearing))
         }
         assertEquals(emptySet<Int>(), critWeeds(Game()))
+    }
+
+    @Test
+    fun theHoeWalksToTheNextWeed() {
+        val width = 360f
+        fun hoeAt(slot: Int) = hoeBounds(weedBounds(slot, 5, width))
+        assertNull(gardenState(Game()).walkFrom)
+        assertEquals(hoeAt(0), hoeBounds(gardenState(Game()), width))
+
+        val steps = generateSequence(Game()) { it.step(NoCrits) }.dropWhile { it.weeds.size == 5 }.take(6).toList()
+        val cleared = gardenState(steps[0])
+        assertEquals(0, cleared.walkFrom)
+        assertEquals(0f, cleared.walkProgress, 0f)
+        assertEquals(hoeAt(0), hoeBounds(cleared, width))
+
+        val onTheWay = gardenState(steps[2])
+        assertEquals(0.4f, onTheWay.walkProgress, 1e-6f)
+        assertEquals(lerp(hoeAt(0), hoeAt(1), onTheWay.walkProgress), hoeBounds(onTheWay, width))
+        widths.forEach { assertInside(hoeBounds(onTheWay, it), it) }
+
+        // It hits when it gets there.
+        assertTrue(steps[5].hits.isNotEmpty())
+        val arrived = gardenState(steps[5])
+        assertNull(arrived.walkFrom)
+        assertEquals(hoeAt(1), hoeBounds(arrived, width))
     }
 
     @Test

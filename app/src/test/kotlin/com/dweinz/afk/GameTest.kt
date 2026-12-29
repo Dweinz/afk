@@ -33,10 +33,11 @@ class GameTest {
         val game = Game()
         assertEquals(1, game.level)
         assertEquals(0.0, game.gold, 0.0)
-        assertEquals(listOf(1) + List(9) { 0 }, Upgrade.entries.map { game.upgradeLevel(it) })
+        assertEquals(listOf(1) + List(10) { 0 }, Upgrade.entries.map { game.upgradeLevel(it) })
         assertEquals(List(5) { 10.0 }, game.weeds)
         assertEquals(30 * STEPS_PER_SECOND, game.stepsLeft)
         assertNull(game.offer)
+        assertEquals(0, game.walkStepsLeft)
 
         val steps = game.steps(NoCrits).take(6).toList()
         steps.dropLast(1).forEach { assertEquals(game.weeds, it.weeds) }
@@ -278,6 +279,53 @@ class GameTest {
     }
 
     @Test
+    fun theHoeWalksToTheNextWeedFasterWithBoots() {
+        /** Steps from clearing the first weed to the hoe's next hit. */
+        fun stepsToNextHit(boots: Int): Int {
+            val start = Game(upgrades = mapOf(Upgrade.Hoe to 1, Upgrade.Boots to boots))
+            val cleared = start.steps(NoCrits).first { it.weeds.size < 5 }
+            assertEquals(300 - 35, cleared.stepsLeft)
+            return cleared.steps(NoCrits).drop(1).indexOfFirst { it.hits.isNotEmpty() } + 1
+        }
+        // Without boots the walk takes one swing, as the hoe's rhythm.
+        assertEquals(listOf(5, 4, 3, 2, 1, 1), (0..5).map(::stepsToNextHit))
+        assertEquals(
+            listOf(0.5, 0.4, 0.3, 0.2, 0.1, 0.1),
+            (0..5).map { Game(upgrades = mapOf(Upgrade.Boots to it)).stat(Upgrade.Boots) }.map { Math.round(it * 10) / 10.0 },
+        )
+
+        // After arriving, the hoe hits at its usual rhythm.
+        val booted = Game(upgrades = mapOf(Upgrade.Hoe to 1, Upgrade.Boots to 2))
+        val hoeSteps = booted.steps(NoCrits).take(60).withIndex().filter { it.value.hits.isNotEmpty() }.map { it.index }.toList()
+        assertEquals(listOf(5, 10, 15, 20, 25, 30, 35, 38, 43, 48, 53, 58), hoeSteps)
+
+        val cleared = Game().steps(NoCrits).first { it.weeds.size < 5 }
+        val walk = cleared.steps(NoCrits).take(6).toList()
+        assertEquals(listOf(5, 4, 3, 2, 1, 0), walk.map { it.walkStepsLeft })
+        // Other weapons keep their rhythm while the hoe walks.
+        val withKiller = cleared.copy(upgrades = cleared.upgrades + (Upgrade.WeedKiller to 1))
+        assertEquals(Hit(Upgrade.WeedKiller, false, 1..4), withKiller.steps(NoCrits).elementAt(5).hits.last())
+        // A new level starts with the hoe at its first weed.
+        val offer = cleared.copy(weeds = listOf(0.1)).steps(NoCrits).first { it.offer != null }
+        val next = offer.pick(offer.offer!!.cards.first())
+        assertEquals(0, next.walkStepsLeft)
+        assertEquals(next.weeds, next.steps(NoCrits).elementAt(4).weeds)
+        assertNotEquals(next.weeds, next.steps(NoCrits).elementAt(5).weeds)
+    }
+
+    @Test
+    fun bootsAreNotOfferedOnceTheWalkIsOneStep() {
+        repeat(100) { seed ->
+            val start = Game(upgrades = mapOf(Upgrade.Hoe to 1, Upgrade.Boots to 4), weeds = listOf(0.1), gold = 1000.0)
+            var game = start.steps(Random(seed)).first { it.offer != null }
+            repeat(3) {
+                assertFalse(Upgrade.Boots in game.offer!!.cards)
+                game = game.refresh(Random(seed))
+            }
+        }
+    }
+
+    @Test
     fun offersOnlyHoldCardsThatChangeSomething() {
         repeat(200) { seed ->
             val random = Random(seed)
@@ -301,7 +349,7 @@ class GameTest {
 
     @Test
     fun statsOfNewRun() {
-        assertEquals(listOf(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 200.0, 0.0, 30.0), Upgrade.entries.map { Game().stat(it) })
+        assertEquals(listOf(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 200.0, 0.0, 30.0, 0.5), Upgrade.entries.map { Game().stat(it) })
     }
 
     @Test
