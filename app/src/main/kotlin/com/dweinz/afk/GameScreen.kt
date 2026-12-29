@@ -1,5 +1,6 @@
 package com.dweinz.afk
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +17,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -39,18 +43,58 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.text.DateFormat
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
-class GameViewModel(game: Game = Game()) : ViewModel() {
+/** What fills the screen besides the run itself. */
+sealed interface Page {
+    data object Run : Page
+    data object Runs : Page
+    data class RunDetail(val run: RunRecord) : Page
+}
+
+class GameViewModel(
+    game: Game = Game(),
+    private val store: RunStore = MemoryRunStore(),
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
     var game by mutableStateOf(game)
         private set
 
+    /** Finished runs, oldest first. */
+    var runs by mutableStateOf(store.load())
+        private set
+
+    var page by mutableStateOf<Page>(Page.Run)
+        private set
+
     fun step() {
+        val wasOver = game.isOver
         game = game.step()
+        if (!wasOver && game.isOver) {
+            val run = game.toRecord(endedAt = clock())
+            store.add(run)
+            runs = runs + run
+        }
+    }
+
+    fun show(page: Page) {
+        this.page = page
+    }
+
+    /** Goes back one page; false if there is none to go back to. */
+    fun back(): Boolean {
+        page = when (page) {
+            Page.Run -> return false
+            Page.Runs -> Page.Run
+            is Page.RunDetail -> Page.Runs
+        }
+        return true
     }
 
     fun pick(upgrade: Upgrade) {
@@ -79,8 +123,10 @@ fun GameScreen(viewModel: GameViewModel) {
     }
 
     val game = viewModel.game
-    // A scroll state of its own makes each offer start at the top.
-    val scrollState = key(game.offer != null) { rememberScrollState() }
+    val page = viewModel.page
+    BackHandler(enabled = page != Page.Run) { viewModel.back() }
+    // A scroll state of its own makes each offer and page start at the top.
+    val scrollState = key(game.offer != null, page) { rememberScrollState() }
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -89,29 +135,120 @@ fun GameScreen(viewModel: GameViewModel) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (game.isOver) {
-                RunOver(game.level, viewModel::startOver)
-            } else {
-                val offer = game.offer
-                if (offer != null) {
-                    OfferChoice(game, offer, viewModel::pick, viewModel::refresh)
-                } else {
-                    Status(game)
-                    Garden(game)
-                }
-                Inventory(game)
-                Stats(game)
+            when (page) {
+                Page.Runs -> RunsPage(viewModel.runs, viewModel::show, onBack = { viewModel.back() })
+                is Page.RunDetail -> RunDetailPage(page.run, onBack = { viewModel.back() })
+                Page.Run -> CurrentRun(viewModel)
             }
         }
     }
 }
 
 @Composable
-private fun RunOver(level: Int, onStartOver: () -> Unit) {
-    Heading(stringResource(R.string.run_over))
-    Text(stringResource(R.string.level_reached, level), style = MaterialTheme.typography.bodyLarge)
-    Button(onClick = onStartOver) { Text(stringResource(R.string.start_over)) }
+private fun CurrentRun(viewModel: GameViewModel) {
+    val game = viewModel.game
+    if (game.isOver) {
+        RunOver(viewModel)
+    } else {
+        val offer = game.offer
+        if (offer != null) {
+            OfferChoice(game, offer, viewModel::pick, viewModel::refresh)
+        } else {
+            Status(game)
+            // Near the top, where it doesn't move the offer's cards and needs no scrolling to.
+            RunsButton(viewModel)
+            Garden(game)
+        }
+        Inventory(game)
+        Stats(game)
+    }
 }
+
+@Composable
+private fun RunsButton(viewModel: GameViewModel) {
+    OutlinedButton(onClick = { viewModel.show(Page.Runs) }) {
+        Text(stringResource(R.string.highscores_and_history))
+    }
+}
+
+@Composable
+private fun RunOver(viewModel: GameViewModel) {
+    val game = viewModel.game
+    Heading(stringResource(R.string.run_over))
+    Text(stringResource(R.string.level_reached, game.level), style = MaterialTheme.typography.bodyLarge)
+    val runs = viewModel.runs
+    // The run that just ended.
+    val run = runs.lastOrNull()
+    if (run != null && runs.size > 1 && highscores(runs, count = 1).single() === run) {
+        Text(
+            stringResource(R.string.new_best_run),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
+    Button(onClick = viewModel::startOver) { Text(stringResource(R.string.start_over)) }
+    if (run != null) RunSummary(run)
+    RunsButton(viewModel)
+}
+
+@Composable
+private fun RunsPage(runs: List<RunRecord>, onShow: (Page) -> Unit, onBack: () -> Unit) {
+    TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+    Heading(stringResource(R.string.highscores))
+    if (runs.isEmpty()) {
+        Text(stringResource(R.string.no_runs_yet))
+        return
+    }
+    highscores(runs).forEachIndexed { i, run ->
+        RunCard(stringResource(R.string.ranked_level, i + 1, run.level), run) { onShow(Page.RunDetail(run)) }
+    }
+    Heading(stringResource(R.string.history))
+    Text(pluralStringResource(R.plurals.runs_played, runs.size, runs.size), style = MaterialTheme.typography.bodyMedium)
+    runs.asReversed().forEach { run ->
+        RunCard(stringResource(R.string.level, run.level), run) { onShow(Page.RunDetail(run)) }
+    }
+}
+
+@Composable
+private fun RunCard(title: String, run: RunRecord, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { role = Role.Button }) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.run_card_details, formatDate(run.endedAt), run.weedsCleared),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RunDetailPage(run: RunRecord, onBack: () -> Unit) {
+    TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+    Heading(stringResource(R.string.run_from, formatDate(run.endedAt)))
+    Text(stringResource(R.string.level_reached, run.level), style = MaterialTheme.typography.bodyLarge)
+    RunSummary(run)
+}
+
+/** The numbers and upgrades of a finished run. */
+@Composable
+private fun RunSummary(run: RunRecord) {
+    Text(stringResource(R.string.summary), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.weeds_cleared, run.weedsCleared))
+        // Rounded down like the gold during the run.
+        Text(stringResource(R.string.gold_earned, run.goldEarned.toLong()))
+        Text(pluralStringResource(R.plurals.gold_spent, run.refreshes, run.goldSpent.toLong(), run.refreshes))
+        Text(stringResource(R.string.gold_left, run.goldLeft.toLong()))
+        Text(stringResource(R.string.auto_picks, run.autoPicks))
+    }
+    val (weapons, passives) = Upgrade.entries.filter { (run.upgrades[it] ?: 0) > 0 }.partition { it.isWeapon }
+    InventoryGroup(stringResource(R.string.weapons), weapons, run.upgrades)
+    InventoryGroup(stringResource(R.string.passive_upgrades), passives, run.upgrades)
+}
+
+private fun formatDate(millis: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
 
 @Composable
 private fun Status(game: Game) {
@@ -174,19 +311,19 @@ private fun OfferChoice(game: Game, offer: Offer, onPick: (Upgrade) -> Unit, onR
 private fun Inventory(game: Game) {
     Heading(stringResource(R.string.inventory))
     val (weapons, passives) = Upgrade.entries.filter { game.upgradeLevel(it) > 0 }.partition { it.isWeapon }
-    InventoryGroup(stringResource(R.string.weapons), weapons, game)
-    InventoryGroup(stringResource(R.string.passive_upgrades), passives, game)
+    InventoryGroup(stringResource(R.string.weapons), weapons, game.upgrades)
+    InventoryGroup(stringResource(R.string.passive_upgrades), passives, game.upgrades)
 }
 
 @Composable
-private fun InventoryGroup(name: String, owned: List<Upgrade>, game: Game) {
+private fun InventoryGroup(name: String, owned: List<Upgrade>, levels: Map<Upgrade, Int>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         if (owned.isEmpty()) Text(stringResource(R.string.none_yet))
         owned.forEach {
             UpgradeRow(
                 it,
-                tag = levelTag(game.upgradeLevel(it)),
+                tag = levelTag(levels[it] ?: 0),
                 modifier = Modifier.semantics(mergeDescendants = true) {},
             )
         }

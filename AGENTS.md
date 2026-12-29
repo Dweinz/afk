@@ -12,7 +12,11 @@ which deals three others.
     Compose; time advances only through `Game.step()`. Weapons deal separate hits
     that can each be a crit. Every change to damage must keep weeds clearing from
     the front, because the garden's layout relies on it.
-  - `GameScreen.kt`: the game screen and `GameViewModel`, which holds the run.
+  - `GameScreen.kt`: the game screen, the highscores and history pages, and
+    `GameViewModel`, which holds the run and records it when it ends.
+  - `Runs.kt`: finished runs (`RunRecord`), their ranking and `RunStore`. The
+    app keeps them in `runs.txt` in its files folder, one line per run; bump
+    the format version when the line changes.
   - `Garden.kt`: the drawn garden. `GardenState` and the layout functions are
     plain code derived from `Game`; the rest is Compose drawing and animation.
 - `app/src/main/res/mipmap-anydpi/ic_launcher.xml`: the launcher icon. Its

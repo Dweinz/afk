@@ -93,7 +93,10 @@ class GameTest {
                 val offer = game.offer!!
                 assertEquals(3, offer.cards.toSet().size)
                 assertEquals(3, offer.cards.size)
-                assertEquals(before.copy(gold = 2.0, weeds = emptyList(), offer = Offer(offer.cards)), game)
+                assertEquals(
+                    before.copy(gold = 2.0, goldEarned = 2.0, weedsCleared = 1, weeds = emptyList(), offer = Offer(offer.cards)),
+                    game,
+                )
                 assertFalse(game.isOver)
                 seen += offer.cards
             }
@@ -109,7 +112,7 @@ class GameTest {
             assertEquals(start.copy(offer = start.offer!!.copy(stepsLeft = 100 - i)), game)
         }
         // After 99 steps the offer is still there; the 100th picks the first card.
-        assertEquals(start.pick(Upgrade.Plant), steps.last().step())
+        assertEquals(start.pick(Upgrade.Plant).copy(autoPicks = 1), steps.last().step())
         assertEquals(2, steps.last().step().level)
     }
 
