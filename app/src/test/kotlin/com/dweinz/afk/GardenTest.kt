@@ -121,6 +121,15 @@ class GardenTest {
     }
 
     @Test
+    fun rainShows() {
+        assertFalse(gardenState(Game(level = 3)).isRaining)
+        val rainy = Game(level = 3, isRaining = true)
+        assertTrue(gardenState(rainy).isRaining)
+        // Health is measured against the rainy maximum.
+        assertEquals(0.5f, gardenState(rainy.copy(weeds = listOf(rainy.maxWeedHealth / 2))).health.first(), 1e-6f)
+    }
+
+    @Test
     fun upgradesShow() {
         fun state(upgrade: Upgrade, level: Int) = gardenState(Game(upgrades = mapOf(upgrade to level)))
         assertEquals(listOf(0, 1, 2, 3, 3), (0..4).map { state(Upgrade.Plant, it).plantStage })

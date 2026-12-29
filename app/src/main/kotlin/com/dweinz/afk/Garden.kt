@@ -54,6 +54,7 @@ data class GardenState(
     val hasWeedKiller: Boolean,
     val hasHose: Boolean,
     val hasRake: Boolean,
+    val isRaining: Boolean,
 )
 
 fun gardenState(game: Game) = GardenState(
@@ -64,6 +65,7 @@ fun gardenState(game: Game) = GardenState(
     hasWeedKiller = game.upgradeLevel(Upgrade.WeedKiller) > 0,
     hasHose = game.upgradeLevel(Upgrade.Hose) > 0,
     hasRake = game.upgradeLevel(Upgrade.Rake) > 0,
+    isRaining = game.isRaining,
 )
 
 /** Slots of the weeds that took a crit in the latest step, including the ones it cleared. */
@@ -235,6 +237,7 @@ private fun rememberHitEffects(game: Game): HitEffects {
 private val SWING_MILLIS = Upgrade.Hoe.attack!!.interval * 1000 / STEPS_PER_SECOND
 private const val SWEEP_MILLIS = 500
 private const val BURST_MILLIS = 700L
+private const val RAIN_FALL_MILLIS = 800
 
 /** A picture of [game]. Purely decorative, and silent for screen readers. */
 @Composable
@@ -245,6 +248,7 @@ fun Garden(game: Game) {
     // Looks at rest at 0 and 1, where it stays when animations are off.
     val transition = rememberInfiniteTransition()
     val sway = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing)))
+    val rainFall = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(RAIN_FALL_MILLIS, easing = LinearEasing)))
 
     val shape = MaterialTheme.shapes.medium // The same as the offer's cards
     Canvas(
@@ -260,7 +264,7 @@ fun Garden(game: Game) {
         clipPath(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@Canvas)) }) {
             // Everything below is drawn in dp.
             scale(density, Offset.Zero) {
-                drawScenery(width)
+                drawScenery(width, state.isRaining)
                 drawPlant(state.plantStage, decorBase(Upgrade.Plant, width))
                 if (state.hasHose) drawHose(decorBase(Upgrade.Hose, width))
                 val isSweeping = effects.sweep.value < 1
@@ -283,6 +287,7 @@ fun Garden(game: Game) {
                 effects.bursts.keys.forEach {
                     drawBurst(burstBounds(weedBounds(it, state.startingWeeds, width)))
                 }
+                if (state.isRaining) drawRain(rainFall.value, width)
                 // Last, so that nothing covers the health bars. A waiting weed has one once it is damaged.
                 state.weeds.zip(state.health).drop(1).filter { (_, health) -> health < 1 }.forEach { (slot, health) ->
                     drawHealthBar(waitingHealthBarBounds(weedBounds(slot, state.startingWeeds, width)), health)
@@ -310,14 +315,20 @@ private val Steel = Color(0xFFDDE5EA)
 private val Bloom = Color(0xFFF0569A)
 private val Bottle = Color(0xFFF7F7F2)
 private val HoseBlue = Color(0xFF2F7FE0)
+private val RainSky = Color(0xFF8A9BA8)
+private val RainCloud = Color(0xFFC9D1D8)
+private val RainDrop = Color(0xB3D6ECFF)
 
-private fun DrawScope.drawScenery(width: Float) {
-    drawRect(Sky, size = Size(width, HORIZON + 10))
-    drawCircle(Sun, 13f, Offset(width - 26, 22f))
-    listOf(Offset(width * 0.42f, 20f), Offset(width * 0.82f, 30f)).forEach {
-        drawCircle(Color.White, 6f, it + Offset(-8f, 2f))
-        drawCircle(Color.White, 8f, it)
-        drawCircle(Color.White, 6f, it + Offset(9f, 2f))
+private fun DrawScope.drawScenery(width: Float, isRaining: Boolean) {
+    drawRect(if (isRaining) RainSky else Sky, size = Size(width, HORIZON + 10))
+    if (!isRaining) drawCircle(Sun, 13f, Offset(width - 26, 22f))
+    val clouds = listOf(Offset(width * 0.42f, 20f), Offset(width * 0.82f, 30f)) +
+        if (isRaining) listOf(Offset(width * 0.12f, 26f), Offset(width * 0.64f, 16f)) else emptyList()
+    clouds.forEach {
+        val cloud = if (isRaining) RainCloud else Color.White
+        drawCircle(cloud, 6f, it + Offset(-8f, 2f))
+        drawCircle(cloud, 8f, it)
+        drawCircle(cloud, 6f, it + Offset(9f, 2f))
     }
     drawOval(Hill, Offset(-width * 0.1f, HORIZON - 14), Size(width * 0.7f, 50f))
     drawOval(Hill, Offset(width * 0.5f, HORIZON - 9), Size(width * 0.65f, 40f))
@@ -327,6 +338,18 @@ private fun DrawScope.drawScenery(width: Float) {
     while (y < GARDEN_HEIGHT) {
         drawLine(Furrow, Offset(0f, y), Offset(width, y), 3f)
         y += 16
+    }
+}
+
+/** Slanted drops over the whole garden, [fall] of the way through their loop. */
+private fun DrawScope.drawRain(fall: Float, width: Float) {
+    val spacing = 18f
+    val columns = (width / spacing).toInt() + 2
+    for (column in 0 until columns) for (row in 0..(GARDEN_HEIGHT / spacing).toInt()) {
+        // Staggered, so the drops don't line up.
+        val x = column * spacing + (row * 7) % spacing
+        val y = (row * spacing + column * 11 % spacing + fall * GARDEN_HEIGHT) % GARDEN_HEIGHT
+        drawLine(RainDrop, Offset(x, y), Offset(x - 2f, y + 7f), 1.5f, StrokeCap.Round)
     }
 }
 

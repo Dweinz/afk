@@ -116,6 +116,7 @@ private fun RunOver(level: Int, onStartOver: () -> Unit) {
 @Composable
 private fun Status(game: Game) {
     Heading(stringResource(R.string.level, game.level))
+    if (game.isRaining) Text(stringResource(R.string.raining), style = MaterialTheme.typography.titleMedium)
     // Round up, so nothing shows 0 while there is some left.
     val health = ceil(game.weeds.first()).toLong()
     val maxHealth = ceil(game.maxWeedHealth).toLong()

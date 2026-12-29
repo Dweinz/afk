@@ -17,6 +17,15 @@ private class FixedRoll(private val roll: Double) : Random() {
 internal val NoCrits: Random = FixedRoll(0.999)
 internal val AllCrits: Random = FixedRoll(0.0)
 
+/** Every rain roll comes up rain, or never does; crit rolls are left alone. */
+private class RainRoll(private val rain: Boolean) : Random() {
+    override fun nextBits(bitCount: Int) = Default.nextBits(bitCount)
+    override fun nextInt(until: Int) = if (rain) 0 else until - 1
+}
+
+private val Rain: Random = RainRoll(true)
+private val NoRain: Random = RainRoll(false)
+
 class GameTest {
     private fun Game.steps(random: Random = Random) = generateSequence(this) { it.step(random) }.take(100_000)
 
@@ -325,6 +334,61 @@ class GameTest {
             listOf("0", "3", "3.6", "0.5", "120"),
             listOf(0.0, 3.0, 3 * 1.2, 0.5, 120.0).map(::formatNumber),
         )
+    }
+
+    @Test
+    fun itCanRainFromLevel3ButNotTwiceInARow() {
+        fun Game.cleared() = copy(weeds = emptyList(), offer = Offer(listOf(Upgrade.Plant)))
+        assertFalse(Game().cleared().pick(Upgrade.Plant, Rain).isRaining)
+        val level3 = Game(level = 2).cleared().pick(Upgrade.Plant, Rain)
+        assertEquals(3, level3.level)
+        assertTrue(level3.isRaining)
+        assertFalse(Game(level = 2).cleared().pick(Upgrade.Plant, NoRain).isRaining)
+        assertFalse(level3.cleared().pick(Upgrade.Plant, Rain).isRaining)
+        // The offer's timeout passes its random on.
+        val timingOut = Game(level = 5).cleared().let { it.copy(offer = it.offer!!.copy(stepsLeft = 1)) }
+        assertTrue(timingOut.step(Rain).isRaining)
+        assertFalse(timingOut.step(NoRain).isRaining)
+        assertFalse(Game().isRaining)
+    }
+
+    @Test
+    fun aboutOneLevelInFiveIsRainy() {
+        val random = Random(1)
+        val offer = Game(level = 4).copy(weeds = emptyList(), offer = Offer(listOf(Upgrade.Plant)))
+        val share = (1..10_000).count { offer.pick(Upgrade.Plant, random).isRaining } / 10_000.0
+        assertEquals(0.2, share, 0.02)
+    }
+
+    @Test
+    fun rainyWeedsAreTougherAndPayMore() {
+        val rainy = Game(level = 3, isRaining = true)
+        assertEquals(25.35, rainy.maxWeedHealth, 1e-9)
+        assertDamage(List(7) { 25.35 }, rainy.weeds)
+        fun goldForOneWeed(game: Game) = game.copy(weeds = listOf(0.1, game.maxWeedHealth)).stepUntil { it.weeds.size < 2 }.gold
+        assertEquals(6.0, goldForOneWeed(rainy), 1e-9)
+        assertEquals(4.0, goldForOneWeed(Game(level = 3)), 1e-9)
+    }
+
+    @Test
+    fun rainyWeedsGrowBackUpToTheirMaximum() {
+        val rainy = Game(level = 3, isRaining = true, upgrades = emptyMap()).copy(weeds = listOf(10.0, 25.3, 25.35))
+        // 3 % of 25.35 a second
+        assertDamage(listOf(10.07605, 25.35, 25.35), rainy.step().weeds)
+        assertDamage(listOf(10.0 + 0.7605, 25.35, 25.35), rainy.steps().elementAt(10).weeds)
+        val dry = Game(level = 3, upgrades = emptyMap()).copy(weeds = listOf(10.0, 16.9))
+        assertEquals(dry.weeds, dry.step().weeds)
+    }
+
+    @Test
+    fun rainyWeedsAreStillClearedFromTheFront() {
+        val upgrades = Upgrade.entries.associateWith { 2 }
+        repeat(100) { seed ->
+            val level = Game(level = 3 + seed % 10, isRaining = true, upgrades = upgrades)
+            level.steps(Random(seed)).takeWhile { it.offer == null && !it.isOver }.forEach { game ->
+                game.weeds.zipWithNext { front, back -> assertTrue("$front $back", front <= back + 1e-9) }
+            }
+        }
     }
 
     @Test

@@ -69,6 +69,7 @@ class GardenPicturesTest {
             "plant-2" to Game(upgrades = mapOf(Upgrade.Plant to 2)),
             "plant-3" to Game(upgrades = mapOf(Upgrade.Plant to 3)),
             "level-30" to level30,
+            "rain" to Game(level = 3, isRaining = true).let { it.copy(weeds = listOf(it.maxWeedHealth * 0.6) + it.weeds.drop(3)) },
         )
         var game by mutableStateOf(Game())
         rule.setContent { AfkTheme { Garden(game) } }

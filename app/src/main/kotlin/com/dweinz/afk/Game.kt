@@ -17,6 +17,17 @@ private fun goldPerWeed(level: Int) = 1 + level
 private const val REFRESH_BASE_PRICE = 10
 private const val REFRESH_PRICE_GROWTH = 1.5
 
+// Rain: one level in RAIN_ODDS, from RAIN_FIRST_LEVEL on and never twice in a row.
+private const val RAIN_ODDS = 5
+private const val RAIN_FIRST_LEVEL = 3
+private const val RAIN_HEALTH_FACTOR = 1.5
+private const val RAIN_GOLD_FACTOR = 1.5
+/** Health each rainy weed grows back per second, as a percentage of its maximum. */
+private const val RAIN_GROWTH_PER_SECOND = 3.0
+
+private fun maxWeedHealth(level: Int, isRaining: Boolean) =
+    weedHealth(level) * if (isRaining) RAIN_HEALTH_FACTOR else 1.0
+
 /** Hits the first [targets] weeds every [interval] steps. */
 class Attack(val interval: Int, val targets: Int = Int.MAX_VALUE)
 
@@ -68,10 +79,12 @@ data class Offer(val cards: List<Upgrade>, val stepsLeft: Int = STEPS_PER_OFFER)
 /** One run. The defaults are a new run. */
 data class Game(
     val level: Int = 1,
+    /** Rainy levels have tougher weeds that grow back, and pay more for them. */
+    val isRaining: Boolean = false,
     val gold: Double = 0.0,
     val upgrades: Map<Upgrade, Int> = mapOf(Upgrade.Hoe to 1),
     /** Health of each remaining weed; the first is the next to be cleared. Empty during an offer. */
-    val weeds: List<Double> = newWeeds(level),
+    val weeds: List<Double> = newWeeds(level, isRaining),
     val stepsLeft: Int = stepsPerLevel(upgrades),
     /** Set from when [level] is cleared until a card is picked. */
     val offer: Offer? = null,
@@ -81,7 +94,7 @@ data class Game(
     val hits: List<Hit> = emptyList(),
 ) {
     val isOver get() = stepsLeft == 0
-    val maxWeedHealth get() = weedHealth(level)
+    val maxWeedHealth get() = maxWeedHealth(level, isRaining)
     val startingWeeds get() = weedCount(level)
 
     /** Place of the first remaining weed. Weeds are always cleared from the front. */
@@ -96,10 +109,18 @@ data class Game(
     /** This game with [upgrade] one level higher. */
     fun raised(upgrade: Upgrade) = copy(upgrades = upgrades + (upgrade to upgradeLevel(upgrade) + 1))
 
-    /** Takes [upgrade] from the offer and starts the next level. */
-    fun pick(upgrade: Upgrade): Game {
+    /** Takes [upgrade] from the offer and starts the next level, which may be rainy. */
+    fun pick(upgrade: Upgrade, random: Random = Random): Game {
         if (offer == null || upgrade !in offer.cards) return this
-        return Game(level = level + 1, gold = gold, upgrades = raised(upgrade).upgrades, refreshes = refreshes)
+        val next = level + 1
+        val rains = next >= RAIN_FIRST_LEVEL && !isRaining && random.nextInt(RAIN_ODDS) == 0
+        return Game(
+            level = next,
+            isRaining = rains,
+            gold = gold,
+            upgrades = raised(upgrade).upgrades,
+            refreshes = refreshes,
+        )
     }
 
     /** Draws cards that would change their own stat, leaving out [showing]. */
@@ -148,19 +169,24 @@ data class Game(
         if (isOver) return this
         if (offer != null) {
             return if (offer.stepsLeft == 1) {
-                pick(offer.cards.first())
+                pick(offer.cards.first(), random)
             } else {
                 copy(offer = offer.copy(stepsLeft = offer.stepsLeft - 1))
             }
         }
         val income = stat(Upgrade.Plant) / STEPS_PER_SECOND
-        val weedGold = goldPerWeed(level) * (1 + stat(Upgrade.Stall) / 100)
+        val rainGold = if (isRaining) RAIN_GOLD_FACTOR else 1.0
+        val weedGold = goldPerWeed(level) * (1 + stat(Upgrade.Stall) / 100) * rainGold
+        val growth = if (isRaining) maxWeedHealth * RAIN_GROWTH_PER_SECOND / 100 / STEPS_PER_SECOND else 0.0
 
         val newHits = nextHits(random)
         // No weed is hit harder than the ones before it, so they are cleared from the front.
+        // Rain then grows every survivor by the same amount up to the same maximum, which keeps that order;
+        // a weed already above the maximum doesn't grow, and isn't cut down either.
         val remaining = weeds
             .mapIndexed { i, health -> health - newHits.filter { firstWeed + i in it.weeds }.sumOf(::damage) }
             .filter { it > 0 }
+            .map { maxOf(it, min(it + growth, maxWeedHealth)) }
         val newGold = gold + income + (weeds.size - remaining.size) * weedGold
 
         return if (remaining.isEmpty()) {
@@ -171,4 +197,4 @@ data class Game(
     }
 }
 
-private fun newWeeds(level: Int) = List(weedCount(level)) { weedHealth(level) }
+private fun newWeeds(level: Int, isRaining: Boolean) = List(weedCount(level)) { maxWeedHealth(level, isRaining) }

@@ -7,6 +7,7 @@
     <string name="weeds_left">Weeds left: %1$d</string>
     <string name="weed_health">Weed health: %1$d / %2$d</string>
     <string name="gold">Gold: %1$d</string>
+    <string name="raining">It\'s raining! Weeds grow back and are stronger.</string>
 
     <string name="level_cleared">Level %1$d cleared</string>
     <string name="choose_one">Choose one. The first card is picked in %1$d s</string>
