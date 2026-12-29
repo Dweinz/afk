@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
-# Lint, unit tests and a debug build: the repo's checks in factory/checks.sh.
-# Finds a JDK 17 and an Android SDK when the environment doesn't name them.
+# The repo's checks: lint, unit tests and a debug build, via factory/checks.sh.
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
 
-first_dir() {
-  local d
-  for d in "$@"; do
-    if [ -d "$d" ]; then
-      echo "$d"
-      return
+# Fall back to a JDK and Android SDK installed per user under ~/.local/afk-tools
+# (jdk/ and sdk/), or bundled with Unity Hub, on machines that have neither on the PATH.
+tools="$HOME/.local/afk-tools"
+unity="$HOME/Unity/Hub/Editor"
+if ! command -v java >/dev/null 2>&1 && [ -z "${JAVA_HOME:-}" ]; then
+  for jdk in "$tools/jdk" "$unity"/*/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK; do
+    if [ -x "$jdk/bin/java" ]; then
+      export JAVA_HOME="$jdk"
+      export PATH="$JAVA_HOME/bin:$PATH"
+      break
     fi
   done
-}
-
+fi
 if [ -z "${ANDROID_HOME:-}" ] && [ -z "${LOCALAPPDATA:-}" ]; then
-  sdk="$(first_dir "$HOME/Android/Sdk" "$HOME"/Unity/Hub/Editor/*/Editor/Data/PlaybackEngines/AndroidPlayer/SDK)"
-  if [ -n "$sdk" ]; then export ANDROID_HOME="$sdk"; fi
+  for sdk in "$HOME/Android/Sdk" "$tools/sdk" "$unity"/*/Editor/Data/PlaybackEngines/AndroidPlayer/SDK; do
+    if [ -d "$sdk/platforms" ]; then export ANDROID_HOME="$sdk"; break; fi
+  done
 fi
 
-if [ -z "${JAVA_HOME:-}" ] && ! command -v java >/dev/null 2>&1; then
-  jdk="$(first_dir "$HOME"/Unity/Hub/Editor/*/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK)"
-  if [ -n "$jdk" ]; then export JAVA_HOME="$jdk"; fi
-fi
-
-exec bash factory/checks.sh
+bash factory/checks.sh
