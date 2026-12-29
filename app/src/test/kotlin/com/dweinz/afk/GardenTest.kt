@@ -183,4 +183,14 @@ class GardenTest {
             assertContrast(it.onPrimary, it.primary)
         }
     }
+
+    @Test
+    fun showsFallingLeavesAndNoCritsForMisses() {
+        assertFalse(gardenState(Game()).leafFall)
+        val falling = Game(upgrades = mapOf(Upgrade.Rake to 1), leafFallStepsLeft = LEAF_FALL_STEPS)
+        assertTrue(gardenState(falling).leafFall)
+        val missed = falling.copy(stepsLeft = falling.stepsLeft - 39).step(AllCrits)
+        assertTrue(missed.hits.isNotEmpty())
+        assertEquals(emptySet<Int>(), critWeeds(missed))
+    }
 }

@@ -59,6 +59,8 @@ data class GardenState(
     val walkFrom: Int?,
     /** How far the hoe has walked to the first weed, 0..1. */
     val walkProgress: Float,
+    /** Leaves are falling, and the weapons miss. */
+    val leafFall: Boolean,
 )
 
 fun gardenState(game: Game) = GardenState(
@@ -72,6 +74,7 @@ fun gardenState(game: Game) = GardenState(
     // Weeds are cleared from the front, so the hoe was at the one just before.
     walkFrom = if (game.walkStepsLeft > 0) game.firstWeed - 1 else null,
     walkProgress = 1 - game.walkStepsLeft.toFloat() / game.walkSteps,
+    leafFall = game.isLeafFall,
 )
 
 /** Slots of the weeds that took a crit in the latest step, including the ones it cleared. */
@@ -304,6 +307,7 @@ fun Garden(game: Game) {
                     drawHealthBar(waitingHealthBarBounds(weedBounds(slot, state.startingWeeds, width)), health)
                 }
                 drawHealthBar(healthBarBounds(current, width), state.health.first())
+                if (state.leafFall) drawFallingLeaves(sway.value, width)
             }
         }
     }
@@ -326,6 +330,7 @@ private val Steel = Color(0xFFDDE5EA)
 private val Bloom = Color(0xFFF0569A)
 private val Bottle = Color(0xFFF7F7F2)
 private val HoseBlue = Color(0xFF2F7FE0)
+private val AutumnLeaves = listOf(Color(0xFFE8892B), Color(0xFFD2452B), Color(0xFFF2C230))
 
 private fun DrawScope.drawScenery(width: Float) {
     drawRect(Sky, size = Size(width, HORIZON + 10))
@@ -374,6 +379,34 @@ private fun DrawScope.drawWeed(bounds: Rect, angle: Float, left: Float = 1f) {
         drawLine(WeedLeaf, Offset.Zero, Offset(0f, -0.7f), 0.07f, alpha = left)
         drawCircle(Petal, 0.17f, Offset(0f, -0.74f), alpha = left)
         drawCircle(PetalCenter, 0.08f, Offset(0f, -0.74f), alpha = left)
+    }
+}
+
+/** A broad leaf from its stalk at the origin, pointing up, for a length of 1. */
+private val fallingLeaf by lazy {
+    Path().apply {
+        moveTo(0f, 0f)
+        quadraticTo(-0.55f, -0.45f, 0f, -1f)
+        quadraticTo(0.55f, -0.45f, 0f, 0f)
+        close()
+    }
+}
+
+/** Leaves falling over the whole garden; [phase] 0..1 moves them down a round. */
+private fun DrawScope.drawFallingLeaves(phase: Float, width: Float) {
+    val count = 14
+    repeat(count) { i ->
+        // Spread across the width and staggered in height, so some are always in view.
+        val x = width * (i + 0.5f) / count + 10 * sin(2 * PI.toFloat() * (2 * phase + i * 0.37f))
+        val y = ((phase + i * 0.618f) % 1f) * (GARDEN_HEIGHT + 20) - 10
+        withTransform({
+            translate(x, y)
+            rotate(60 * sin(2 * PI.toFloat() * (phase + i * 0.29f)) + i * 47, Offset.Zero)
+            scale(14f, 14f, Offset.Zero)
+        }) {
+            drawPath(fallingLeaf, AutumnLeaves[i % AutumnLeaves.size])
+            drawLine(Outline, Offset(0f, 0.1f), Offset(0f, -0.8f), 0.06f, alpha = 0.4f)
+        }
     }
 }
 

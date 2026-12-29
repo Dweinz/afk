@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -169,6 +170,9 @@ class MainActivityTest {
 
         rule.onNodeWithText("Start over").performClick()
         assertShows("Level 1", "Gold: 0", "Weeds left: 5", "None yet", *newRunStats)
+        // The run is kept for the next launch.
+        val saved = FileRunStore(File(rule.activity.filesDir, "runs.txt")).load()
+        assertEquals(listOf(viewModel.runs.single()), saved)
     }
 
     @Test

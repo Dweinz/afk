@@ -4,6 +4,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -26,6 +27,15 @@ private const val MIN_WALK_SECONDS = 1.0 / STEPS_PER_SECOND
 
 private const val REFRESH_BASE_PRICE = 10
 private const val REFRESH_PRICE_GROWTH = 1.5
+
+/** Leaves don't fall before this level, so that a run always gets going. */
+private const val LEAF_FALL_FIRST_LEVEL = 3
+
+/** Chance in each step that leaves start to fall: about once every 30 s. */
+private const val LEAF_FALL_CHANCE = 1.0 / (30 * STEPS_PER_SECOND)
+
+/** How long a leaf fall lasts, during which every weapon misses. */
+const val LEAF_FALL_STEPS = 3 * STEPS_PER_SECOND
 
 /** Hits the first [targets] weeds every [interval] steps. */
 class Attack(val interval: Int, val targets: Int = Int.MAX_VALUE)
@@ -74,8 +84,11 @@ private fun stepsPerLevel(upgrades: Map<Upgrade, Int>) = (stat(Upgrade.Sundial, 
 
 private fun walkSteps(upgrades: Map<Upgrade, Int>) = (stat(Upgrade.Boots, upgrades) * STEPS_PER_SECOND).roundToInt()
 
-/** One hit by [weapon] on [weeds], which are places in the level's bed counted from 0. */
-data class Hit(val weapon: Upgrade, val isCrit: Boolean, val weeds: IntRange)
+/**
+ * One hit by [weapon] on [weeds], which are places in the level's bed counted from 0.
+ * A miss, in a leaf fall, does no damage and is never a crit.
+ */
+data class Hit(val weapon: Upgrade, val isCrit: Boolean, val weeds: IntRange, val isMiss: Boolean = false)
 
 /** Upgrades to choose from after a cleared level. */
 data class Offer(val cards: List<Upgrade>, val stepsLeft: Int = STEPS_PER_OFFER)
@@ -99,8 +112,17 @@ data class Game(
      * cleared. It hits when it gets there, and at its rhythm from then on.
      */
     val hoeArrival: Int = 0,
+    /** Weeds cleared in this run. */
+    val weedsCleared: Int = 0,
+    /** All gold gained in this run, whether spent or not. */
+    val goldEarned: Double = 0.0,
+    /** Offers whose time ran out, so that the first card was picked. */
+    val autoPicks: Int = 0,
+    /** Steps left of the leaf fall, including the latest. 0 when no leaves are falling. */
+    val leafFallStepsLeft: Int = 0,
 ) {
     val isOver get() = stepsLeft == 0
+    val isLeafFall get() = leafFallStepsLeft > 0
     val maxWeedHealth get() = weedHealth(level)
     val startingWeeds get() = weedCount(level)
 
@@ -108,6 +130,8 @@ data class Game(
     val firstWeed get() = startingWeeds - weeds.size
     val refreshPrice get() = floor(REFRESH_BASE_PRICE * REFRESH_PRICE_GROWTH.pow(refreshes))
     val canRefresh get() = offer != null && gold >= refreshPrice
+    /** Refresh prices are whole, so rounding drops only the drift of adding fractions of gold. */
+    val goldSpent get() = round(goldEarned - gold)
 
     /** Steps from a cleared weed to the hoe's hit on the next. */
     val walkSteps get() = walkSteps(upgrades)
@@ -128,7 +152,15 @@ data class Game(
     /** Takes [upgrade] from the offer and starts the next level. */
     fun pick(upgrade: Upgrade): Game {
         if (offer == null || upgrade !in offer.cards) return this
-        return Game(level = level + 1, gold = gold, upgrades = raised(upgrade).upgrades, refreshes = refreshes)
+        return Game(
+            level = level + 1,
+            gold = gold,
+            upgrades = raised(upgrade).upgrades,
+            refreshes = refreshes,
+            weedsCleared = weedsCleared,
+            goldEarned = goldEarned,
+            autoPicks = autoPicks,
+        )
     }
 
     /** Draws cards that would change their own stat, leaving out [showing]. */
@@ -149,8 +181,8 @@ data class Game(
         )
     }
 
-    /** The hits of the weapons whose turn it is in the coming step, with one crit roll each. */
-    private fun nextHits(random: Random): List<Hit> {
+    /** The hits of the weapons whose turn it is in the coming step, with one crit roll each unless they [miss]. */
+    private fun nextHits(random: Random, miss: Boolean): List<Hit> {
         val step = stepsTaken + 1
         return Upgrade.entries.mapNotNull { weapon ->
             val attack = weapon.attack
@@ -161,8 +193,9 @@ data class Game(
             }
             Hit(
                 weapon,
-                isCrit = random.nextDouble() * 100 < stat(Upgrade.Clover),
+                isCrit = !miss && random.nextDouble() * 100 < stat(Upgrade.Clover),
                 weeds = firstWeed until firstWeed + min(attack.targets, weeds.size),
+                isMiss = miss,
             )
         }
     }
@@ -173,7 +206,11 @@ data class Game(
             Upgrade.Rake -> stat(hit.weapon)
             else -> stat(hit.weapon) * hit.weapon.attack!!.interval / STEPS_PER_SECOND
         }
-        return if (hit.isCrit) base * stat(Upgrade.Whetstone) / 100 else base
+        return when {
+            hit.isMiss -> 0.0
+            hit.isCrit -> base * stat(Upgrade.Whetstone) / 100
+            else -> base
+        }
     }
 
     /** Advances the run by 0.1 s. */
@@ -181,7 +218,7 @@ data class Game(
         if (isOver) return this
         if (offer != null) {
             return if (offer.stepsLeft == 1) {
-                pick(offer.cards.first())
+                copy(autoPicks = autoPicks + 1).pick(offer.cards.first())
             } else {
                 copy(offer = offer.copy(stepsLeft = offer.stepsLeft - 1))
             }
@@ -189,23 +226,33 @@ data class Game(
         val income = stat(Upgrade.Plant) / STEPS_PER_SECOND
         val weedGold = goldPerWeed(level) * (1 + stat(Upgrade.Stall) / 100)
 
-        val newHits = nextHits(random)
+        val leafFall = when {
+            isLeafFall -> leafFallStepsLeft - 1
+            level >= LEAF_FALL_FIRST_LEVEL && random.nextDouble() < LEAF_FALL_CHANCE -> LEAF_FALL_STEPS
+            else -> 0
+        }
+        val newHits = nextHits(random, miss = leafFall > 0)
         // No weed is hit harder than the ones before it, so they are cleared from the front.
         val remaining = weeds
             .mapIndexed { i, health -> health - newHits.filter { firstWeed + i in it.weeds }.sumOf(::damage) }
             .filter { it > 0 }
-        val newGold = gold + income + (weeds.size - remaining.size) * weedGold
+        val cleared = weeds.size - remaining.size
+        val earned = income + cleared * weedGold
+        val progressed = copy(
+            gold = gold + earned,
+            goldEarned = goldEarned + earned,
+            weedsCleared = weedsCleared + cleared,
+            weeds = remaining,
+            leafFallStepsLeft = leafFall,
+        )
 
         return if (remaining.isEmpty()) {
-            copy(gold = newGold, weeds = remaining, offer = newOffer(random), hits = emptyList())
+            progressed.copy(offer = newOffer(random), hits = emptyList())
         } else {
-            val isCleared = remaining.size < weeds.size
-            copy(
-                gold = newGold,
-                weeds = remaining,
+            progressed.copy(
                 stepsLeft = stepsLeft - 1,
                 hits = newHits,
-                hoeArrival = if (isCleared) stepsTaken + 1 + walkSteps else hoeArrival,
+                hoeArrival = if (cleared > 0) stepsTaken + 1 + walkSteps else hoeArrival,
             )
         }
     }
