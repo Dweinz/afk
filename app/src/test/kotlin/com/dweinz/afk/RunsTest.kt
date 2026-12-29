@@ -43,6 +43,19 @@ class RunsTest {
     }
 
     @Test
+    fun goldSpentIsWholeDespiteFractionalIncome() {
+        // Income of 0.1 gold a step, with a refresh of 5 gold early on, leaves drift in earned minus gold.
+        var earned = 0.0
+        var gold = 0.0
+        repeat(1000) { i ->
+            earned += 0.1
+            gold += 0.1
+            if (i == 50) gold -= 5.0
+        }
+        assertEquals(5.0, Game(gold = gold, goldEarned = earned).goldSpent, 0.0)
+    }
+
+    @Test
     fun recordHoldsTheRun() {
         val game = Game(
             level = 4,
@@ -93,6 +106,16 @@ class RunsTest {
         FileRunStore(file).add(run(5, endedAt = 2))
         file.appendText("broken line\n")
         assertEquals(listOf(run(2, endedAt = 1), run(5, endedAt = 2)), FileRunStore(file).load())
+    }
+
+    @Test
+    fun unwritableFileDoesNotStopTheGame() {
+        // A folder where the file should be can be neither read nor appended to.
+        val file = Files.createTempDirectory("runs").resolve("runs.txt").toFile().apply { mkdirs() }
+        val viewModel = GameViewModel(store = FileRunStore(file))
+        while (!viewModel.game.isOver) viewModel.step()
+        assertEquals(1, viewModel.runs.size)
+        assertEquals(emptyList<RunRecord>(), FileRunStore(file).load())
     }
 
     @Test

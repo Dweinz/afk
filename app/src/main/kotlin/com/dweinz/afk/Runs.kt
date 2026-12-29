@@ -1,6 +1,7 @@
 package com.dweinz.afk
 
 import java.io.File
+import java.io.IOException
 
 /** How a finished run went. */
 data class RunRecord(
@@ -50,14 +51,24 @@ class MemoryRunStore(runs: List<RunRecord> = emptyList()) : RunStore {
     }
 }
 
-/** One line per run, oldest first. Lines that can't be read are skipped. */
+/**
+ * One line per run, oldest first. Lines that can't be read are skipped. A file that can't be
+ * read or written, such as on a full disk, loses the runs but never the game in progress.
+ */
 class FileRunStore(private val file: File) : RunStore {
-    override fun load(): List<RunRecord> =
+    override fun load(): List<RunRecord> = try {
         if (file.exists()) file.readLines().mapNotNull(::decodeRun) else emptyList()
+    } catch (e: IOException) {
+        emptyList()
+    }
 
     override fun add(run: RunRecord) {
-        file.parentFile?.mkdirs()
-        file.appendText(encodeRun(run) + "\n")
+        try {
+            file.parentFile?.mkdirs()
+            file.appendText(encodeRun(run) + "\n")
+        } catch (e: IOException) {
+            // The run stays in this session's list.
+        }
     }
 }
 

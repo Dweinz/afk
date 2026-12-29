@@ -3,6 +3,7 @@ package com.dweinz.afk
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.round
 import kotlin.random.Random
 
 // Balance values; n is the upgrade's current level.
@@ -109,7 +110,8 @@ data class Game(
     val firstWeed get() = startingWeeds - weeds.size
     val refreshPrice get() = floor(REFRESH_BASE_PRICE * REFRESH_PRICE_GROWTH.pow(refreshes))
     val canRefresh get() = offer != null && gold >= refreshPrice
-    val goldSpent get() = goldEarned - gold
+    /** Refresh prices are whole, so rounding drops only the drift of adding fractions of gold. */
+    val goldSpent get() = round(goldEarned - gold)
 
     fun upgradeLevel(upgrade: Upgrade) = upgrades[upgrade] ?: 0
 
