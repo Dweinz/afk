@@ -51,4 +51,27 @@
     <string name="run_over">Run over</string>
     <string name="level_reached">You reached level %1$d</string>
     <string name="start_over">Start over</string>
+    <string name="new_best_run">New best run!</string>
+
+    <string name="highscores_and_history">Highscores and history</string>
+    <string name="back">Back</string>
+    <string name="highscores">Highscores</string>
+    <string name="no_runs_yet">No finished runs yet. They show up here when the time runs out.</string>
+    <string name="ranked_level">#%1$d · Level %2$d</string>
+    <string name="history">History</string>
+    <plurals name="runs_played">
+        <item quantity="one">%1$d run played, newest first</item>
+        <item quantity="other">%1$d runs played, newest first</item>
+    </plurals>
+    <string name="run_card_details">%1$s · %2$d weeds cleared</string>
+    <string name="run_from">Run of %1$s</string>
+    <string name="summary">Summary</string>
+    <string name="weeds_cleared">Weeds cleared: %1$d</string>
+    <string name="gold_earned">Gold earned: %1$d</string>
+    <plurals name="gold_spent">
+        <item quantity="one">Gold spent: %1$d on %2$d refresh</item>
+        <item quantity="other">Gold spent: %1$d on %2$d refreshes</item>
+    </plurals>
+    <string name="gold_left">Gold left: %1$d</string>
+    <string name="auto_picks">Cards picked by the timer: %1$d</string>
 </resources>

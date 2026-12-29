@@ -141,6 +141,30 @@ class GardenPicturesTest {
     fun inventoryWithEverything() =
         saveScreen("inventory-all", GameViewModel(Game(level = 6, upgrades = Upgrade.entries.associateWith { 1 })))
 
+    private val pastRuns = listOf(
+        RunRecord(1_766_000_000_000, 3, 18, 40.0, 10.0, 1, 2, mapOf(Upgrade.Hoe to 2)),
+        RunRecord(
+            1_766_100_000_000, 7, 63, 251.3, 185.0, 5, 1,
+            mapOf(Upgrade.Hoe to 2, Upgrade.Rake to 2, Upgrade.Hose to 1, Upgrade.Clover to 1, Upgrade.Stall to 1),
+        ),
+        RunRecord(1_766_200_000_000, 2, 11, 20.0, 0.0, 0, 1, mapOf(Upgrade.Hoe to 1)),
+    )
+
+    private fun pastRunsPage(page: Page) = GameViewModel(store = MemoryRunStore(pastRuns)).apply { show(page) }
+
+    @Test
+    fun highscoresAndHistory() = saveScreen("runs", pastRunsPage(Page.Runs))
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun runSummaryInDark() = saveScreen("run-summary-dark", pastRunsPage(Page.RunDetail(pastRuns[1])))
+
+    @Test
+    fun runOver() = saveScreen(
+        "run-over",
+        GameViewModel(store = MemoryRunStore(pastRuns.take(1))).apply { while (!game.isOver) step() },
+    )
+
     private fun normalPlay() = GameViewModel().apply { while (game.gold < 4) step() }
 
     private fun saveScreen(name: String, viewModel: GameViewModel) {

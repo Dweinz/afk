@@ -79,6 +79,12 @@ data class Game(
     val refreshes: Int = 0,
     /** The hits in the latest step. Empty in a new level and during an offer. */
     val hits: List<Hit> = emptyList(),
+    /** Weeds cleared in this run. */
+    val weedsCleared: Int = 0,
+    /** All gold gained in this run, whether spent or not. */
+    val goldEarned: Double = 0.0,
+    /** Offers whose time ran out, so that the first card was picked. */
+    val autoPicks: Int = 0,
 ) {
     val isOver get() = stepsLeft == 0
     val maxWeedHealth get() = weedHealth(level)
@@ -88,6 +94,7 @@ data class Game(
     val firstWeed get() = startingWeeds - weeds.size
     val refreshPrice get() = floor(REFRESH_BASE_PRICE * REFRESH_PRICE_GROWTH.pow(refreshes))
     val canRefresh get() = offer != null && gold >= refreshPrice
+    val goldSpent get() = goldEarned - gold
 
     fun upgradeLevel(upgrade: Upgrade) = upgrades[upgrade] ?: 0
 
@@ -99,7 +106,15 @@ data class Game(
     /** Takes [upgrade] from the offer and starts the next level. */
     fun pick(upgrade: Upgrade): Game {
         if (offer == null || upgrade !in offer.cards) return this
-        return Game(level = level + 1, gold = gold, upgrades = raised(upgrade).upgrades, refreshes = refreshes)
+        return Game(
+            level = level + 1,
+            gold = gold,
+            upgrades = raised(upgrade).upgrades,
+            refreshes = refreshes,
+            weedsCleared = weedsCleared,
+            goldEarned = goldEarned,
+            autoPicks = autoPicks,
+        )
     }
 
     /** Draws cards that would change their own stat, leaving out [showing]. */
@@ -148,7 +163,7 @@ data class Game(
         if (isOver) return this
         if (offer != null) {
             return if (offer.stepsLeft == 1) {
-                pick(offer.cards.first())
+                copy(autoPicks = autoPicks + 1).pick(offer.cards.first())
             } else {
                 copy(offer = offer.copy(stepsLeft = offer.stepsLeft - 1))
             }
@@ -161,12 +176,19 @@ data class Game(
         val remaining = weeds
             .mapIndexed { i, health -> health - newHits.filter { firstWeed + i in it.weeds }.sumOf(::damage) }
             .filter { it > 0 }
-        val newGold = gold + income + (weeds.size - remaining.size) * weedGold
+        val cleared = weeds.size - remaining.size
+        val earned = income + cleared * weedGold
+        val progressed = copy(
+            gold = gold + earned,
+            goldEarned = goldEarned + earned,
+            weedsCleared = weedsCleared + cleared,
+            weeds = remaining,
+        )
 
         return if (remaining.isEmpty()) {
-            copy(gold = newGold, weeds = remaining, offer = newOffer(random), hits = emptyList())
+            progressed.copy(offer = newOffer(random), hits = emptyList())
         } else {
-            copy(gold = newGold, weeds = remaining, stepsLeft = stepsLeft - 1, hits = newHits)
+            progressed.copy(stepsLeft = stepsLeft - 1, hits = newHits)
         }
     }
 }
