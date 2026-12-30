@@ -8,6 +8,7 @@
     <string name="weed_health">Weed health: %1$d / %2$d</string>
     <string name="gold">Gold: %1$d</string>
     <string name="leaf_fall">Falling leaves! The weapons miss</string>
+    <string name="rain">Rain! The weeds heal</string>
 
     <string name="level_cleared">Level %1$d cleared</string>
     <string name="choose_one">Choose one. The first card is picked in %1$d s</string>

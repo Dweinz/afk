@@ -56,6 +56,8 @@ data class GardenState(
     val hasRake: Boolean,
     /** Leaves are falling, and the weapons miss. */
     val leafFall: Boolean,
+    /** It is raining, and the weeds heal. */
+    val rain: Boolean,
 )
 
 fun gardenState(game: Game) = GardenState(
@@ -67,6 +69,7 @@ fun gardenState(game: Game) = GardenState(
     hasHose = game.upgradeLevel(Upgrade.Hose) > 0,
     hasRake = game.upgradeLevel(Upgrade.Rake) > 0,
     leafFall = game.isLeafFall,
+    rain = game.isRain,
 )
 
 /** Slots of the weeds that took a crit in the latest step, including the ones it cleared. */
@@ -292,6 +295,7 @@ fun Garden(game: Game) {
                 }
                 drawHealthBar(healthBarBounds(current, width), state.health.first())
                 if (state.leafFall) drawFallingLeaves(sway.value, width)
+                if (state.rain) drawRain(sway.value, width)
             }
         }
     }
@@ -314,6 +318,7 @@ private val Steel = Color(0xFFDDE5EA)
 private val Bloom = Color(0xFFF0569A)
 private val Bottle = Color(0xFFF7F7F2)
 private val HoseBlue = Color(0xFF2F7FE0)
+private val RainBlue = Color(0xFF6FA8DC)
 private val AutumnLeaves = listOf(Color(0xFFE8892B), Color(0xFFD2452B), Color(0xFFF2C230))
 
 private fun DrawScope.drawScenery(width: Float) {
@@ -391,6 +396,17 @@ private fun DrawScope.drawFallingLeaves(phase: Float, width: Float) {
             drawPath(fallingLeaf, AutumnLeaves[i % AutumnLeaves.size])
             drawLine(Outline, Offset(0f, 0.1f), Offset(0f, -0.8f), 0.06f, alpha = 0.4f)
         }
+    }
+}
+
+/** Rain slanting over the whole garden; [phase] 0..1 moves the drops down several rounds. */
+private fun DrawScope.drawRain(phase: Float, width: Float) {
+    val count = 40
+    repeat(count) { i ->
+        // Spread across the width and staggered in height, so the rain looks even.
+        val x = width * (i + 0.5f) / count
+        val y = ((4 * phase + i * 0.618f) % 1f) * (GARDEN_HEIGHT + 20) - 10
+        drawLine(RainBlue, Offset(x, y), Offset(x - 4, y + 12), 1.5f, StrokeCap.Round, alpha = 0.8f)
     }
 }
 

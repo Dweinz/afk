@@ -1,6 +1,7 @@
 package com.dweinz.afk
 
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.round
@@ -26,6 +27,18 @@ private const val LEAF_FALL_CHANCE = 1.0 / (30 * STEPS_PER_SECOND)
 
 /** How long a leaf fall lasts, during which every weapon misses. */
 const val LEAF_FALL_STEPS = 3 * STEPS_PER_SECOND
+
+/** It doesn't rain before this level. */
+private const val RAIN_FIRST_LEVEL = 5
+
+/** Chance in each step that it starts to rain: about once every 40 s. */
+private const val RAIN_CHANCE = 1.0 / (40 * STEPS_PER_SECOND)
+
+/** How long the rain lasts, during which every weed heals. */
+const val RAIN_STEPS = 5 * STEPS_PER_SECOND
+
+/** Health each weed gets back per second of rain, as a percentage of a fresh weed's. */
+private const val RAIN_HEAL_PERCENT = 5.0
 
 /** Hits the first [targets] weeds every [interval] steps. Frida hits as many as her level. */
 class Attack(val interval: Int, val targets: Int = Int.MAX_VALUE)
@@ -103,9 +116,12 @@ data class Game(
     val autoPicks: Int = 0,
     /** Steps left of the leaf fall, including the latest. 0 when no leaves are falling. */
     val leafFallStepsLeft: Int = 0,
+    /** Steps left of the rain, including the latest. 0 when it isn't raining. */
+    val rainStepsLeft: Int = 0,
 ) {
     val isOver get() = stepsLeft == 0
     val isLeafFall get() = leafFallStepsLeft > 0
+    val isRain get() = rainStepsLeft > 0
     val maxWeedHealth get() = weedHealth(level)
     val startingWeeds get() = weedCount(level)
 
@@ -204,11 +220,19 @@ data class Game(
             level >= LEAF_FALL_FIRST_LEVEL && random.nextDouble() < LEAF_FALL_CHANCE -> LEAF_FALL_STEPS
             else -> 0
         }
+        val rain = when {
+            isRain -> rainStepsLeft - 1
+            level >= RAIN_FIRST_LEVEL && random.nextDouble() < RAIN_CHANCE -> RAIN_STEPS
+            else -> 0
+        }
         val newHits = nextHits(random, miss = leafFall > 0)
-        // No weed is hit harder than the ones before it, so they are cleared from the front.
+        val heal = if (rain > 0) maxWeedHealth * RAIN_HEAL_PERCENT / 100 / STEPS_PER_SECOND else 0.0
+        // No weed is hit harder than the ones before it, so they are cleared from the front. The rain heals
+        // every weed alike, up to a fresh weed's health, so it keeps that order.
         val remaining = weeds
             .mapIndexed { i, health -> health - newHits.filter { firstWeed + i in it.weeds }.sumOf(::damage) }
             .filter { it > 0 }
+            .map { min(it + heal, max(it, maxWeedHealth)) }
         val cleared = weeds.size - remaining.size
         val earned = income + cleared * weedGold
         val progressed = copy(
@@ -217,6 +241,7 @@ data class Game(
             weedsCleared = weedsCleared + cleared,
             weeds = remaining,
             leafFallStepsLeft = leafFall,
+            rainStepsLeft = rain,
         )
 
         return if (remaining.isEmpty()) {
