@@ -23,6 +23,7 @@
     <string name="weed_killer_name">Weed killer</string>
     <string name="hose_name">Garden hose</string>
     <string name="rake_name">Rake</string>
+    <string name="frida_name">Frida</string>
     <string name="plant_name">Plant</string>
     <string name="gloves_name">Gardening gloves</string>
     <string name="clover_name">Four-leaf clover</string>
@@ -36,6 +37,7 @@
     <string name="weed_killer_stat">Weed killer damage to each weed</string>
     <string name="hose_stat">Hose damage to the first 3 weeds</string>
     <string name="rake_stat">Rake damage to each weed</string>
+    <string name="frida_stat">Weeds Frida clears every 10 s</string>
     <string name="plant_stat">Gold over time</string>
     <string name="gloves_stat">Damage bonus</string>
     <string name="clover_stat">Crit chance</string>
@@ -48,6 +50,7 @@
     <string name="stat_change">%1$s: %2$s\u00A0→\u00A0%3$s</string>
     <string name="per_second">%1$s/s</string>
     <string name="per_sweep">%1$s/sweep</string>
+    <string name="weeds_per_visit">%1$s</string>
     <string name="percent">%1$s%%</string>
     <string name="seconds">%1$s s</string>
 

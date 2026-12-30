@@ -37,7 +37,7 @@ private const val LEAF_FALL_CHANCE = 1.0 / (30 * STEPS_PER_SECOND)
 /** How long a leaf fall lasts, during which every weapon misses. */
 const val LEAF_FALL_STEPS = 3 * STEPS_PER_SECOND
 
-/** Hits the first [targets] weeds every [interval] steps. */
+/** Hits the first [targets] weeds every [interval] steps. Frida hits as many as her level. */
 class Attack(val interval: Int, val targets: Int = Int.MAX_VALUE)
 
 /** The ones with an [attack] are weapons. */
@@ -46,6 +46,8 @@ enum class Upgrade(val attack: Attack? = null) {
     WeedKiller(Attack(interval = STEPS_PER_SECOND / 2)),
     Hose(Attack(interval = STEPS_PER_SECOND / 5, targets = 3)),
     Rake(Attack(interval = 4 * STEPS_PER_SECOND)),
+    /** Clears weeds outright, then sleeps until her next visit. */
+    Frida(Attack(interval = 10 * STEPS_PER_SECOND)),
     Plant,
     Gloves,
     Clover,
@@ -60,8 +62,8 @@ enum class Upgrade(val attack: Attack? = null) {
 
 /**
  * The one stat [upgrade] controls: damage per second to each weed hit (per hit for
- * the rake), gold per second, a percentage, seconds per level, or seconds from a
- * cleared weed to the hoe's hit on the next.
+ * the rake), weeds Frida clears per visit, gold per second, a percentage, seconds per level,
+ * or seconds from a cleared weed to the hoe's hit on the next.
  */
 private fun stat(upgrade: Upgrade, levels: Map<Upgrade, Int>): Double {
     val n = levels[upgrade] ?: 0
@@ -71,6 +73,7 @@ private fun stat(upgrade: Upgrade, levels: Map<Upgrade, Int>): Double {
         Upgrade.WeedKiller -> 0.5 * n * damageFactor()
         Upgrade.Hose -> 0.8 * n * damageFactor()
         Upgrade.Rake -> 2.5 * n * damageFactor()
+        Upgrade.Frida -> n.toDouble()
         Upgrade.Plant -> 0.5 * n
         Upgrade.Gloves, Upgrade.Stall -> 20.0 * n
         Upgrade.Clover -> min(10.0 + 10 * n, 100.0)
@@ -191,10 +194,11 @@ data class Game(
             if (attack == null || upgradeLevel(weapon) == 0 || step < start || (step - start) % attack.interval != 0) {
                 return@mapNotNull null
             }
+            val targets = if (weapon == Upgrade.Frida) upgradeLevel(weapon) else attack.targets
             Hit(
                 weapon,
                 isCrit = !miss && random.nextDouble() * 100 < stat(Upgrade.Clover),
-                weeds = firstWeed until firstWeed + min(attack.targets, weeds.size),
+                weeds = firstWeed until firstWeed + min(targets, weeds.size),
                 isMiss = miss,
             )
         }
@@ -204,6 +208,8 @@ data class Game(
     private fun damage(hit: Hit): Double {
         val base = when (hit.weapon) {
             Upgrade.Rake -> stat(hit.weapon)
+            // No weed is tougher than a fresh one.
+            Upgrade.Frida -> maxWeedHealth
             else -> stat(hit.weapon) * hit.weapon.attack!!.interval / STEPS_PER_SECOND
         }
         return when {
