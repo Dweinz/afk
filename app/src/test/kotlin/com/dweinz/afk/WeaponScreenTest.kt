@@ -41,8 +41,8 @@ class WeaponScreenTest {
         Game(gold = 10.0, weeds = emptyList(), offer = Offer(listOf(Upgrade.WeedKiller, Upgrade.Hose, Upgrade.Rake))),
     )
 
-    private fun assertPicking(name: String) {
-        rule.setContent { AfkTheme { GameScreen(viewModel) } }
+    private fun assertPicking(name: String, model: GameViewModel = viewModel) {
+        rule.setContent { AfkTheme { GameScreen(model) } }
         rule.onNode(hasText(name) and hasText("NEW") and hasClickAction()).performClick()
         rule.onNodeWithText("Level 2").assertIsDisplayed()
         val row = rule.onNode(hasText(name) and hasText("LVL 1") and !hasClickAction())
@@ -57,6 +57,12 @@ class WeaponScreenTest {
 
     @Test
     fun pickingTheRakeAddsItToTheWeapons() = assertPicking("Rake")
+
+    @Test
+    fun pickingFridaAddsHerToTheWeapons() {
+        val offer = Offer(listOf(Upgrade.Frida, Upgrade.Hose, Upgrade.Rake))
+        assertPicking("Frida", GameViewModel(Game(gold = 10.0, weeds = emptyList(), offer = offer)))
+    }
 
     @Test
     fun longestOfferFitsOnAPhone() {
