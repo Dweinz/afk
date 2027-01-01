@@ -175,4 +175,10 @@ class GardenTest {
         assertTrue(missed.hits.isNotEmpty())
         assertEquals(emptySet<Int>(), critWeeds(missed))
     }
+
+    @Test
+    fun showsRain() {
+        assertFalse(gardenState(Game()).rain)
+        assertTrue(gardenState(Game(rainStepsLeft = RAIN_STEPS)).rain)
+    }
 }

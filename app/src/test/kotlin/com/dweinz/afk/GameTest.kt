@@ -9,14 +9,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Every crit and leaf fall roll gives [roll]; other random choices are left alone. */
+/** Every crit, leaf fall and rain roll gives [roll]; other random choices are left alone. */
 private class FixedRoll(private val roll: Double) : Random() {
     override fun nextBits(bitCount: Int) = Default.nextBits(bitCount)
     override fun nextDouble() = roll
 }
 
 internal val NoCrits: Random = FixedRoll(0.999)
-// Under the lowest crit chance, but over the chance of a leaf fall.
+// Under the lowest crit chance, but over the chances of a leaf fall and of rain.
 internal val AllCrits: Random = FixedRoll(0.05)
 internal val LeafFallNow: Random = FixedRoll(0.0)
 
@@ -45,7 +45,7 @@ class GameTest {
         val game = Game()
         assertEquals(1, game.level)
         assertEquals(0.0, game.gold, 0.0)
-        assertEquals(listOf(1) + List(9) { 0 }, Upgrade.entries.map { game.upgradeLevel(it) })
+        assertEquals(listOf(1) + List(10) { 0 }, Upgrade.entries.map { game.upgradeLevel(it) })
         assertEquals(List(5) { 10.0 }, game.weeds)
         assertEquals(30 * STEPS_PER_SECOND, game.stepsLeft)
         assertNull(game.offer)
@@ -193,6 +193,25 @@ class GameTest {
     }
 
     @Test
+    fun fridaClearsWeedsOnEachVisitAndSleepsInBetween() {
+        // Fresh weeds of level 5, too tough for anything else to clear at once.
+        val start = Game(level = 5, upgrades = mapOf(Upgrade.Frida to 1), stepsLeft = 300)
+        val fresh = start.weeds.first()
+        val steps = start.steps(NoCrits).take(201).toList()
+        assertEquals(start.weeds, steps[99].weeds)
+        assertEquals(List(8) { fresh }, steps[100].weeds)
+        assertEquals(listOf(Hit(Upgrade.Frida, false, 0..0)), steps[100].hits)
+        assertEquals(steps[100].weeds, steps[199].weeds)
+        assertEquals(List(7) { fresh }, steps[200].weeds)
+        assertEquals(2, steps[200].weedsCleared)
+        assertEquals(12.0, steps[200].gold, 1e-9)
+
+        val level2 = start.raised(Upgrade.Frida)
+        assertEquals(2.0, level2.stat(Upgrade.Frida), 0.0)
+        assertEquals(List(7) { fresh }, level2.steps(NoCrits).elementAt(100).weeds)
+    }
+
+    @Test
     fun theRhythmRestartsEachLevel() {
         val cleared = Game(weeds = listOf(0.1), stepsLeft = 296).step(NoCrits)
         val offer = cleared.offer!!
@@ -238,16 +257,18 @@ class GameTest {
             level.steps(Random(seed)).takeWhile { it.offer == null && !it.isOver }.zipWithNext { before, after ->
                 val expected = before.weeds.mapIndexed { i, health ->
                     health - after.hits.filter { before.firstWeed + i in it.weeds && !it.isMiss }.sumOf { hit ->
-                        val perHit = when (hit.weapon) {
-                            Upgrade.Rake -> 1.0
-                            Upgrade.Hose -> 0.2
-                            else -> 0.5
+                        val base = when (hit.weapon) {
+                            Upgrade.Rake -> before.stat(hit.weapon)
+                            Upgrade.Hose -> before.stat(hit.weapon) * 0.2
+                            Upgrade.Frida -> before.maxWeedHealth
+                            else -> before.stat(hit.weapon) * 0.5
                         }
-                        before.stat(hit.weapon) * perHit * if (hit.isCrit) before.stat(Upgrade.Whetstone) / 100 else 1.0
+                        base * if (hit.isCrit) before.stat(Upgrade.Whetstone) / 100 else 1.0
                     }
                 }
                 assertTrue(expected.dropLast(after.weeds.size).all { it <= 1e-9 })
-                assertDamage(expected.takeLast(after.weeds.size), after.weeds)
+                val heal = if (after.isRain) before.maxWeedHealth * 0.005 else 0.0
+                assertDamage(expected.takeLast(after.weeds.size).map { minOf(it + heal, maxOf(it, before.maxWeedHealth)) }, after.weeds)
             }
         }
     }
@@ -316,7 +337,7 @@ class GameTest {
 
     @Test
     fun statsOfNewRun() {
-        assertEquals(listOf(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 200.0, 0.0, 30.0), Upgrade.entries.map { Game().stat(it) })
+        assertEquals(listOf(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 200.0, 0.0, 30.0), Upgrade.entries.map { Game().stat(it) })
     }
 
     @Test
@@ -387,6 +408,16 @@ class GameTest {
     }
 
     @Test
+    fun aShowerOnARainyLevelAddsToTheGrowth() {
+        val game = Game(level = 5, isRaining = true, upgrades = emptyMap(), rainStepsLeft = RAIN_STEPS)
+        val max = game.maxWeedHealth
+        // 3 % of the rainy maximum a second, and 5 % more from the shower, but never past the maximum.
+        val showered = game.copy(weeds = listOf(10.0, max - 0.1, max)).step(NoRain)
+        assertDamage(listOf(10.0 + max * 0.008, max, max), showered.weeds)
+        assertTrue(showered.isRain && showered.isRaining)
+    }
+
+    @Test
     fun rainyWeedsAreStillClearedFromTheFront() {
         val upgrades = Upgrade.entries.associateWith { 2 }
         repeat(100) { seed ->
@@ -435,8 +466,8 @@ class GameTest {
     @Test
     fun everyWeaponMissesWhileLeavesFall() {
         val all = Game(upgrades = Upgrade.entries.associateWith { 1 }, weeds = List(5) { 1000.0 })
-        // The rake's turn comes during the leaf fall.
-        val falling = all.copy(stepsLeft = all.stepsLeft - 20, leafFallStepsLeft = LEAF_FALL_STEPS)
+        // The rake's and Frida's turns come during the leaf fall.
+        val falling = all.copy(stepsLeft = all.stepsLeft - 79, leafFallStepsLeft = LEAF_FALL_STEPS)
         val steps = falling.steps(AllCrits).drop(1).take(LEAF_FALL_STEPS).toList()
         val during = steps.dropLast(1)
         during.forEach {
@@ -470,5 +501,66 @@ class GameTest {
         val hit = lastFallStep.step(NoCrits)
         assertNotNull(hit.offer)
         assertFalse(hit.isLeafFall)
+    }
+
+    @Test
+    fun itRainsNowAndThenFromLevel5() {
+        (1..4).forEach { level ->
+            assertFalse(Game(level = level).steps(LeafFallNow).takeWhile { it.level == level }.any { it.isRain })
+        }
+        val game = Game(level = 5)
+        assertFalse(game.isRain)
+        assertFalse(game.steps(NoCrits).take(300).any { it.isRain })
+        val raining = game.step(LeafFallNow)
+        assertTrue(raining.isRain)
+        assertEquals(RAIN_STEPS, raining.rainStepsLeft)
+
+        // About once every 40 s.
+        val random = Random(1)
+        val starts = (1..100).sumOf { game.copy(weeds = List(5) { 1e9 }, stepsLeft = 1000).steps(random).take(401).zipWithNext()
+            .count { (before, after) -> !before.isRain && after.rainStepsLeft == RAIN_STEPS } }
+        assertEquals(1.0, starts / 100.0, 0.25)
+    }
+
+    @Test
+    fun weedsHealWhileItRains() {
+        // The hoe is the only weapon, and its first hit is at 0.5 s.
+        val raining = Game(level = 5, weeds = listOf(15.0, 20.0, 28.5), rainStepsLeft = RAIN_STEPS)
+        val max = raining.maxWeedHealth
+        val first = raining.step(NoCrits)
+        assertTrue(first.isRain)
+        assertDamage(listOf(15.0 + max * 0.005, 20.0 + max * 0.005, max), first.weeds)
+
+        // 5 % of a fresh weed's health each second, never over it, while the hoe keeps hitting the first.
+        val steps = raining.steps(NoCrits).drop(1).take(RAIN_STEPS).toList()
+        val hoe = raining.stat(Upgrade.Hoe) * 0.5
+        val hoeHits = steps.dropLast(1).sumOf { it.hits.size }
+        val during = steps[RAIN_STEPS - 2]
+        assertEquals(20.0 + (RAIN_STEPS - 1) * max * 0.005, during.weeds[1], 1e-9)
+        assertEquals(15.0 + (RAIN_STEPS - 1) * max * 0.005 - hoeHits * hoe, during.weeds[0], 1e-9)
+        assertTrue(steps.all { game -> game.weeds.all { it <= max } })
+        // A weed tougher than a fresh one, as some tests make, does not get weaker.
+        assertEquals(1000.0, raining.copy(weeds = listOf(1000.0)).step(NoCrits).weeds.first(), 0.0)
+
+        // Then the weeds stop healing.
+        val after = steps.last()
+        assertFalse(after.isRain)
+        assertEquals(during.weeds[1], after.weeds[1], 1e-9)
+    }
+
+    @Test
+    fun rainDoesNotBringBackAClearedWeedOrLastIntoTheNextLevel() {
+        val raining = Game(weeds = listOf(0.01, 5.0), rainStepsLeft = RAIN_STEPS).let { it.copy(stepsLeft = it.stepsLeft - 4) }
+        val hit = raining.step(NoCrits)
+        assertEquals(1, hit.weedsCleared)
+        assertEquals(listOf(5.0 + hit.maxWeedHealth * 0.005), hit.weeds)
+
+        val cleared = Game(weeds = listOf(0.01), rainStepsLeft = 1).let { it.copy(stepsLeft = it.stepsLeft - 4) }.step(NoCrits)
+        assertNotNull(cleared.offer)
+        assertFalse(cleared.isRain)
+        val offer = Game(weeds = emptyList(), offer = Offer(listOf(Upgrade.Plant)), rainStepsLeft = 3)
+        assertFalse(offer.pick(Upgrade.Plant).isRain)
+        val level5Offer = offering(Upgrade.Plant, Upgrade.Hoe, Upgrade.Sundial, owned = Game(level = 5))
+        assertFalse(level5Offer.step(LeafFallNow).isRain)
     }
 }

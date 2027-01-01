@@ -260,6 +260,7 @@ private fun Status(game: Game) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.time_left, secondsLeft(game.stepsLeft)))
         if (game.isLeafFall) Text(stringResource(R.string.leaf_fall), color = MaterialTheme.colorScheme.error)
+        if (game.isRain) Text(stringResource(R.string.rain), color = MaterialTheme.colorScheme.error)
         Text(stringResource(R.string.weeds_left, game.weeds.size))
         Text(stringResource(R.string.weed_health, health, maxHealth))
         Gold(game)
@@ -384,6 +385,7 @@ private val Upgrade.nameRes
         Upgrade.WeedKiller -> R.string.weed_killer_name
         Upgrade.Hose -> R.string.hose_name
         Upgrade.Rake -> R.string.rake_name
+        Upgrade.Frida -> R.string.frida_name
         Upgrade.Plant -> R.string.plant_name
         Upgrade.Gloves -> R.string.gloves_name
         Upgrade.Clover -> R.string.clover_name
@@ -399,6 +401,7 @@ private val Upgrade.statRes
         Upgrade.WeedKiller -> R.string.weed_killer_stat
         Upgrade.Hose -> R.string.hose_stat
         Upgrade.Rake -> R.string.rake_stat
+        Upgrade.Frida -> R.string.frida_stat
         Upgrade.Plant -> R.string.plant_stat
         Upgrade.Gloves -> R.string.gloves_stat
         Upgrade.Clover -> R.string.clover_stat
@@ -412,6 +415,7 @@ private val Upgrade.unitRes
     get() = when (this) {
         Upgrade.Hoe, Upgrade.WeedKiller, Upgrade.Hose, Upgrade.Plant -> R.string.per_second
         Upgrade.Rake -> R.string.per_sweep
+        Upgrade.Frida -> R.string.weeds_per_visit
         Upgrade.Gloves, Upgrade.Clover, Upgrade.Whetstone, Upgrade.Stall -> R.string.percent
         Upgrade.Sundial -> R.string.seconds
     }
@@ -423,6 +427,7 @@ private val Upgrade.iconRes
         Upgrade.WeedKiller -> R.drawable.ic_upgrade_weed_killer
         Upgrade.Hose -> R.drawable.ic_upgrade_hose
         Upgrade.Rake -> R.drawable.ic_upgrade_rake
+        Upgrade.Frida -> R.drawable.ic_upgrade_frida
         Upgrade.Plant -> R.drawable.ic_upgrade_plant
         Upgrade.Gloves -> R.drawable.ic_upgrade_gloves
         Upgrade.Clover -> R.drawable.ic_upgrade_clover

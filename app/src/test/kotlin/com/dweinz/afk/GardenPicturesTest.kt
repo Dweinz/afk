@@ -69,7 +69,7 @@ class GardenPicturesTest {
             "plant-2" to Game(upgrades = mapOf(Upgrade.Plant to 2)),
             "plant-3" to Game(upgrades = mapOf(Upgrade.Plant to 3)),
             "level-30" to level30,
-            "rain" to Game(level = 3, isRaining = true).let { it.copy(weeds = listOf(it.maxWeedHealth * 0.6) + it.weeds.drop(3)) },
+            "rainy-level" to Game(level = 3, isRaining = true).let { it.copy(weeds = listOf(it.maxWeedHealth * 0.6) + it.weeds.drop(3)) },
         )
         var game by mutableStateOf(Game())
         rule.setContent { AfkTheme { Garden(game) } }
@@ -98,6 +98,15 @@ class GardenPicturesTest {
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(400)
         saveGarden("leaf-fall")
+    }
+
+    @Test
+    fun rain() {
+        val start = Game(level = 5, upgrades = mapOf(Upgrade.Hoe to 2, Upgrade.Hose to 1), rainStepsLeft = RAIN_STEPS)
+        rule.setContent { AfkTheme { Garden(start.copy(weeds = start.weeds.map { it * 0.6 })) } }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(400)
+        saveGarden("rain")
     }
 
     /** Shows [game] right after a hit that crits, [millis] into the effects. */

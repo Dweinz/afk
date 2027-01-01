@@ -33,4 +33,14 @@ class RainScreenTest {
         rule.onNodeWithText("Level 3 cleared").assertIsDisplayed()
         rule.onNodeWithText(rainText).assertDoesNotExist()
     }
+
+    @Test
+    fun statusTellsWhileItRains() {
+        val viewModel = GameViewModel(Game(rainStepsLeft = RAIN_STEPS))
+        rule.setContent { AfkTheme { GameScreen(viewModel) } }
+        val message = "Rain! The weeds heal"
+        rule.onNodeWithText(message).assertIsDisplayed()
+        rule.runOnIdle { viewModel.startOver() }
+        rule.onNodeWithText(message).assertDoesNotExist()
+    }
 }
