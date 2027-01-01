@@ -99,6 +99,15 @@ class GardenPicturesTest {
         saveGarden("leaf-fall")
     }
 
+    @Test
+    fun rain() {
+        val start = Game(level = 5, upgrades = mapOf(Upgrade.Hoe to 2, Upgrade.Hose to 1), rainStepsLeft = RAIN_STEPS)
+        rule.setContent { AfkTheme { Garden(start.copy(weeds = start.weeds.map { it * 0.6 })) } }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(400)
+        saveGarden("rain")
+    }
+
     /** Shows [game] right after a hit that crits, [millis] into the effects. */
     private fun saveCrit(name: String, game: Game, millis: Long) {
         fun Game.nextHit() = generateSequence(this) { it.step(AllCrits) }.first { it.hits.isNotEmpty() }

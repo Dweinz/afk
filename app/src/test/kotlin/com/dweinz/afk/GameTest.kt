@@ -9,14 +9,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Every crit and leaf fall roll gives [roll]; other random choices are left alone. */
+/** Every crit, leaf fall and rain roll gives [roll]; other random choices are left alone. */
 private class FixedRoll(private val roll: Double) : Random() {
     override fun nextBits(bitCount: Int) = Default.nextBits(bitCount)
     override fun nextDouble() = roll
 }
 
 internal val NoCrits: Random = FixedRoll(0.999)
-// Under the lowest crit chance, but over the chance of a leaf fall.
+// Under the lowest crit chance, but over the chances of a leaf fall and of rain.
 internal val AllCrits: Random = FixedRoll(0.05)
 internal val LeafFallNow: Random = FixedRoll(0.0)
 
@@ -258,7 +258,8 @@ class GameTest {
                     }
                 }
                 assertTrue(expected.dropLast(after.weeds.size).all { it <= 1e-9 })
-                assertDamage(expected.takeLast(after.weeds.size), after.weeds)
+                val heal = if (after.isRain) before.maxWeedHealth * 0.005 else 0.0
+                assertDamage(expected.takeLast(after.weeds.size).map { minOf(it + heal, maxOf(it, before.maxWeedHealth)) }, after.weeds)
             }
         }
     }
@@ -426,5 +427,66 @@ class GameTest {
         val hit = lastFallStep.step(NoCrits)
         assertNotNull(hit.offer)
         assertFalse(hit.isLeafFall)
+    }
+
+    @Test
+    fun itRainsNowAndThenFromLevel5() {
+        (1..4).forEach { level ->
+            assertFalse(Game(level = level).steps(LeafFallNow).takeWhile { it.level == level }.any { it.isRain })
+        }
+        val game = Game(level = 5)
+        assertFalse(game.isRain)
+        assertFalse(game.steps(NoCrits).take(300).any { it.isRain })
+        val raining = game.step(LeafFallNow)
+        assertTrue(raining.isRain)
+        assertEquals(RAIN_STEPS, raining.rainStepsLeft)
+
+        // About once every 40 s.
+        val random = Random(1)
+        val starts = (1..100).sumOf { game.copy(weeds = List(5) { 1e9 }, stepsLeft = 1000).steps(random).take(401).zipWithNext()
+            .count { (before, after) -> !before.isRain && after.rainStepsLeft == RAIN_STEPS } }
+        assertEquals(1.0, starts / 100.0, 0.25)
+    }
+
+    @Test
+    fun weedsHealWhileItRains() {
+        // The hoe is the only weapon, and its first hit is at 0.5 s.
+        val raining = Game(level = 5, weeds = listOf(15.0, 20.0, 28.5), rainStepsLeft = RAIN_STEPS)
+        val max = raining.maxWeedHealth
+        val first = raining.step(NoCrits)
+        assertTrue(first.isRain)
+        assertDamage(listOf(15.0 + max * 0.005, 20.0 + max * 0.005, max), first.weeds)
+
+        // 5 % of a fresh weed's health each second, never over it, while the hoe keeps hitting the first.
+        val steps = raining.steps(NoCrits).drop(1).take(RAIN_STEPS).toList()
+        val hoe = raining.stat(Upgrade.Hoe) * 0.5
+        val hoeHits = steps.dropLast(1).sumOf { it.hits.size }
+        val during = steps[RAIN_STEPS - 2]
+        assertEquals(20.0 + (RAIN_STEPS - 1) * max * 0.005, during.weeds[1], 1e-9)
+        assertEquals(15.0 + (RAIN_STEPS - 1) * max * 0.005 - hoeHits * hoe, during.weeds[0], 1e-9)
+        assertTrue(steps.all { game -> game.weeds.all { it <= max } })
+        // A weed tougher than a fresh one, as some tests make, does not get weaker.
+        assertEquals(1000.0, raining.copy(weeds = listOf(1000.0)).step(NoCrits).weeds.first(), 0.0)
+
+        // Then the weeds stop healing.
+        val after = steps.last()
+        assertFalse(after.isRain)
+        assertEquals(during.weeds[1], after.weeds[1], 1e-9)
+    }
+
+    @Test
+    fun rainDoesNotBringBackAClearedWeedOrLastIntoTheNextLevel() {
+        val raining = Game(weeds = listOf(0.01, 5.0), rainStepsLeft = RAIN_STEPS).let { it.copy(stepsLeft = it.stepsLeft - 4) }
+        val hit = raining.step(NoCrits)
+        assertEquals(1, hit.weedsCleared)
+        assertEquals(listOf(5.0 + hit.maxWeedHealth * 0.005), hit.weeds)
+
+        val cleared = Game(weeds = listOf(0.01), rainStepsLeft = 1).let { it.copy(stepsLeft = it.stepsLeft - 4) }.step(NoCrits)
+        assertNotNull(cleared.offer)
+        assertFalse(cleared.isRain)
+        val offer = Game(weeds = emptyList(), offer = Offer(listOf(Upgrade.Plant)), rainStepsLeft = 3)
+        assertFalse(offer.pick(Upgrade.Plant).isRain)
+        val level5Offer = offering(Upgrade.Plant, Upgrade.Hoe, Upgrade.Sundial, owned = Game(level = 5))
+        assertFalse(level5Offer.step(LeafFallNow).isRain)
     }
 }
