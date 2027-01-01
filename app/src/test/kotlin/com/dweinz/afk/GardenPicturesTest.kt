@@ -69,6 +69,7 @@ class GardenPicturesTest {
             "plant-2" to Game(upgrades = mapOf(Upgrade.Plant to 2)),
             "plant-3" to Game(upgrades = mapOf(Upgrade.Plant to 3)),
             "level-30" to level30,
+            "hoe-walking" to Game(weeds = List(4) { 10.0 }, hoeArrival = 3),
         )
         var game by mutableStateOf(Game())
         rule.setContent { AfkTheme { Garden(game) } }

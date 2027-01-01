@@ -391,6 +391,7 @@ private val Upgrade.nameRes
         Upgrade.Whetstone -> R.string.whetstone_name
         Upgrade.Stall -> R.string.stall_name
         Upgrade.Sundial -> R.string.sundial_name
+        Upgrade.Boots -> R.string.boots_name
     }
 
 @get:StringRes
@@ -407,6 +408,7 @@ private val Upgrade.statRes
         Upgrade.Whetstone -> R.string.whetstone_stat
         Upgrade.Stall -> R.string.stall_stat
         Upgrade.Sundial -> R.string.sundial_stat
+        Upgrade.Boots -> R.string.boots_stat
     }
 
 @get:StringRes
@@ -416,7 +418,7 @@ private val Upgrade.unitRes
         Upgrade.Rake -> R.string.per_sweep
         Upgrade.Frida -> R.string.weeds_per_visit
         Upgrade.Gloves, Upgrade.Clover, Upgrade.Whetstone, Upgrade.Stall -> R.string.percent
-        Upgrade.Sundial -> R.string.seconds
+        Upgrade.Sundial, Upgrade.Boots -> R.string.seconds
     }
 
 @get:DrawableRes
@@ -433,4 +435,5 @@ private val Upgrade.iconRes
         Upgrade.Whetstone -> R.drawable.ic_upgrade_whetstone
         Upgrade.Stall -> R.drawable.ic_upgrade_stall
         Upgrade.Sundial -> R.drawable.ic_upgrade_sundial
+        Upgrade.Boots -> R.drawable.ic_upgrade_boots
     }

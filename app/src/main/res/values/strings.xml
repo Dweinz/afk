@@ -31,6 +31,7 @@
     <string name="whetstone_name">Whetstone</string>
     <string name="stall_name">Market stall</string>
     <string name="sundial_name">Sundial</string>
+    <string name="boots_name">Boots</string>
 
     <string name="stats">Stats</string>
     <string name="hoe_stat">Hoe damage</string>
@@ -44,6 +45,7 @@
     <string name="whetstone_stat">Crit damage</string>
     <string name="stall_stat">Bonus gold from weeds</string>
     <string name="sundial_stat">Time per level</string>
+    <string name="boots_stat">Walk time to the next weed</string>
     <string name="stat">%1$s: %2$s</string>
     <!-- Non-breaking spaces keep the old and new values on one line. -->
     <string name="stat_change">%1$s: %2$s\u00A0→\u00A0%3$s</string>
