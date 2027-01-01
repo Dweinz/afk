@@ -19,6 +19,18 @@ private fun goldPerWeed(level: Int) = 1 + level
 private const val REFRESH_BASE_PRICE = 10
 private const val REFRESH_PRICE_GROWTH = 1.5
 
+// Rainy levels: one level in RAINY_LEVEL_ODDS, from RAINY_LEVEL_FIRST on and never twice in a row.
+// Not the same as the short rain showers below, which can fall on any level from RAIN_FIRST_LEVEL.
+private const val RAINY_LEVEL_ODDS = 5
+private const val RAINY_LEVEL_FIRST = 3
+private const val RAINY_LEVEL_HEALTH_FACTOR = 1.5
+private const val RAINY_LEVEL_GOLD_FACTOR = 1.5
+/** Health each weed on a rainy level grows back per second, as a percentage of its maximum. */
+private const val RAINY_LEVEL_GROWTH_PERCENT = 3.0
+
+private fun maxWeedHealth(level: Int, isRaining: Boolean) =
+    weedHealth(level) * if (isRaining) RAINY_LEVEL_HEALTH_FACTOR else 1.0
+
 /** Leaves don't fall before this level, so that a run always gets going. */
 private const val LEAF_FALL_FIRST_LEVEL = 3
 
@@ -97,10 +109,12 @@ data class Offer(val cards: List<Upgrade>, val stepsLeft: Int = STEPS_PER_OFFER)
 /** One run. The defaults are a new run. */
 data class Game(
     val level: Int = 1,
+    /** Rainy levels have tougher weeds that grow back, and pay more for them. */
+    val isRaining: Boolean = false,
     val gold: Double = 0.0,
     val upgrades: Map<Upgrade, Int> = mapOf(Upgrade.Hoe to 1),
     /** Health of each remaining weed; the first is the next to be cleared. Empty during an offer. */
-    val weeds: List<Double> = newWeeds(level),
+    val weeds: List<Double> = newWeeds(level, isRaining),
     val stepsLeft: Int = stepsPerLevel(upgrades),
     /** Set from when [level] is cleared until a card is picked. */
     val offer: Offer? = null,
@@ -122,7 +136,7 @@ data class Game(
     val isOver get() = stepsLeft == 0
     val isLeafFall get() = leafFallStepsLeft > 0
     val isRain get() = rainStepsLeft > 0
-    val maxWeedHealth get() = weedHealth(level)
+    val maxWeedHealth get() = maxWeedHealth(level, isRaining)
     val startingWeeds get() = weedCount(level)
 
     /** Place of the first remaining weed. Weeds are always cleared from the front. */
@@ -139,11 +153,14 @@ data class Game(
     /** This game with [upgrade] one level higher. */
     fun raised(upgrade: Upgrade) = copy(upgrades = upgrades + (upgrade to upgradeLevel(upgrade) + 1))
 
-    /** Takes [upgrade] from the offer and starts the next level. */
-    fun pick(upgrade: Upgrade): Game {
+    /** Takes [upgrade] from the offer and starts the next level, which may be rainy. */
+    fun pick(upgrade: Upgrade, random: Random = Random): Game {
         if (offer == null || upgrade !in offer.cards) return this
+        val next = level + 1
+        val rains = next >= RAINY_LEVEL_FIRST && !isRaining && random.nextInt(RAINY_LEVEL_ODDS) == 0
         return Game(
-            level = level + 1,
+            level = next,
+            isRaining = rains,
             gold = gold,
             upgrades = raised(upgrade).upgrades,
             refreshes = refreshes,
@@ -207,13 +224,15 @@ data class Game(
         if (isOver) return this
         if (offer != null) {
             return if (offer.stepsLeft == 1) {
-                copy(autoPicks = autoPicks + 1).pick(offer.cards.first())
+                copy(autoPicks = autoPicks + 1).pick(offer.cards.first(), random)
             } else {
                 copy(offer = offer.copy(stepsLeft = offer.stepsLeft - 1))
             }
         }
         val income = stat(Upgrade.Plant) / STEPS_PER_SECOND
-        val weedGold = goldPerWeed(level) * (1 + stat(Upgrade.Stall) / 100)
+        val rainGold = if (isRaining) RAINY_LEVEL_GOLD_FACTOR else 1.0
+        val weedGold = goldPerWeed(level) * (1 + stat(Upgrade.Stall) / 100) * rainGold
+        val growth = if (isRaining) maxWeedHealth * RAINY_LEVEL_GROWTH_PERCENT / 100 / STEPS_PER_SECOND else 0.0
 
         val leafFall = when {
             isLeafFall -> leafFallStepsLeft - 1
@@ -227,12 +246,13 @@ data class Game(
         }
         val newHits = nextHits(random, miss = leafFall > 0)
         val heal = if (rain > 0) maxWeedHealth * RAIN_HEAL_PERCENT / 100 / STEPS_PER_SECOND else 0.0
-        // No weed is hit harder than the ones before it, so they are cleared from the front. The rain heals
-        // every weed alike, up to a fresh weed's health, so it keeps that order.
+        // No weed is hit harder than the ones before it, so they are cleared from the front. A rainy level's
+        // growth and a shower's heal give every survivor the same amount, up to the same maximum, so they keep
+        // that order; a weed already above the maximum doesn't grow, and isn't cut down either.
         val remaining = weeds
             .mapIndexed { i, health -> health - newHits.filter { firstWeed + i in it.weeds }.sumOf(::damage) }
             .filter { it > 0 }
-            .map { min(it + heal, max(it, maxWeedHealth)) }
+            .map { min(it + growth + heal, max(it, maxWeedHealth)) }
         val cleared = weeds.size - remaining.size
         val earned = income + cleared * weedGold
         val progressed = copy(
@@ -252,4 +272,4 @@ data class Game(
     }
 }
 
-private fun newWeeds(level: Int) = List(weedCount(level)) { weedHealth(level) }
+private fun newWeeds(level: Int, isRaining: Boolean) = List(weedCount(level)) { maxWeedHealth(level, isRaining) }

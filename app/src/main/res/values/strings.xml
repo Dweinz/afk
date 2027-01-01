@@ -7,6 +7,7 @@
     <string name="weeds_left">Weeds left: %1$d</string>
     <string name="weed_health">Weed health: %1$d / %2$d</string>
     <string name="gold">Gold: %1$d</string>
+    <string name="raining">It\'s raining! Weeds grow back and are stronger.</string>
     <string name="leaf_fall">Falling leaves! The weapons miss</string>
     <string name="rain">Rain! The weeds heal</string>
 
